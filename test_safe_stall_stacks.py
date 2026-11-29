@@ -23,6 +23,17 @@ CHILD = textwrap.dedent('''
     app = QApplication.instance() or QApplication(sys.argv)
     lines = []
     mod._diag = lambda text, *a, **k: lines.append(str(text))
+    if os.environ.get("KEEP_QUIET") != "1":
+        mod.STALL_STACK_QUIET_AFTER_LAUNCH_S = 0.0          # the first-minute quiet period would hide the dump this test looks for
+    if os.environ.get("PRE_MARKER") == "1":
+        mod.LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        (mod.LOGS_DIR / mod.STALL_STACK_MARKER_NAME).write_text("7")      # the last run "died while dumping"
+    if os.environ.get("WORKER") == "1":
+        import threading
+        stop = threading.Event()
+        def idle_worker_function_for_the_test():
+            stop.wait(30)
+        threading.Thread(target=idle_worker_function_for_the_test, name="the-test-worker", daemon=True).start()
     owner = QWidget()
     owner.settings = {"performance_debug_enabled": True, "stall_stack_capture": %(capture)s, "stall_stack_capture_tenant_off": not %(capture)s, "stall_system_snapshot": False, "stall_event_attribution": False}
     mod._install_main_thread_watchdog(owner, threshold_ms=150)
@@ -37,25 +48,59 @@ CHILD = textwrap.dedent('''
         app.processEvents(); time.sleep(0.01)
     owner._mt_watch_stop = True
     print("\\n".join(lines))
+    print("SETTINGS tenant_off=%%s capture=%%s" %% (owner.settings.get("stall_stack_capture_tenant_off"), owner.settings.get("stall_stack_capture")))
 ''')
 
 
 class SafeStallStacks(unittest.TestCase):
-    def run_child(self, capture):
+    def run_child(self, capture, **extra_env):
         with tempfile.TemporaryDirectory() as home:
-            env = dict(os.environ, SINGWS_HOME=home, QT_QPA_PLATFORM="offscreen", SINGWS_SKIP_GSTREAMER_INIT_FOR_TESTS="1")
+            env = dict(os.environ, SINGWS_HOME=home, QT_QPA_PLATFORM="offscreen", SINGWS_SKIP_GSTREAMER_INIT_FOR_TESTS="1", **extra_env)
             out = subprocess.run([sys.executable, "-c", CHILD % {"capture": "True" if capture else "False"}], cwd=ROOT, env=env, capture_output=True, text=True, timeout=120)
             dump = Path(home) / "logs" / "singws_stall_stacks.log"
+            self.marker_left = (Path(home) / "logs" / ".stall_dump_inflight").exists()
             return out, (dump.read_text(encoding="utf-8", errors="replace") if dump.exists() else "")
 
-    def test_a_blocked_gui_thread_gets_an_all_thread_stack_in_the_dump_file(self):
+    def test_a_blocked_gui_thread_gets_its_own_stack_in_the_dump_file(self):
         out, dump = self.run_child(True)
         self.assertEqual(out.returncode, 0, out.stderr[-600:])
         self.assertIn("GUI thread blocked", out.stdout)
-        self.assertRegex(out.stdout, r"all-thread stacks written to singws_stall_stacks\.log as dump #1")
+        self.assertRegex(out.stdout, r"main-thread stack written to singws_stall_stacks\.log as dump #1")
         self.assertIn("stall dump #1", dump)
         self.assertIn("blocked_in_this_function_for_the_test", dump)
-        self.assertRegex(dump, r"(Current thread|Thread) 0x")
+        self.assertRegex(dump, r"Stack \(most recent call first\):")                   # the frozen thread only (all_threads=False prints no thread id)
+
+    def test_the_dump_holds_only_the_frozen_main_thread_never_another_threads_frames(self):
+        # 2026-11-28: faulthandler walking ALL threads from the signal handler crashed the app three times on one Mac (tstate_is_freed / _PyFrame_SafeGetCode)
+        out, dump = self.run_child(True, WORKER="1")
+        self.assertEqual(out.returncode, 0, out.stderr[-600:])
+        self.assertIn("blocked_in_this_function_for_the_test", dump)
+        self.assertNotIn("idle_worker_function_for_the_test", dump)          # the worker's frame is not walked
+        self.assertIn("the-test-worker", dump)                                 # but its NAME is listed (a GIL-protected read that touches no frames)
+        self.assertEqual(len(re.findall(r"^Thread 0x", dump, re.M)), 0, dump[:600])
+        body = SOURCE[SOURCE.index("def _install_main_thread_watchdog"):SOURCE.index("# Settings defaults")]
+        self.assertIn("_faulthandler.register(_signal.SIGUSR2, file=_dump_fh, all_threads=False, chain=False)", body)
+        self.assertNotIn("all_threads=True, chain", body)
+
+    def test_no_dump_is_written_in_the_first_minute_after_launch(self):
+        out, dump = self.run_child(True, KEEP_QUIET="1")
+        self.assertEqual(out.returncode, 0, out.stderr[-600:])
+        self.assertIn("GUI thread blocked", out.stdout)
+        self.assertIn("the first minute after launch", out.stdout)
+        self.assertNotIn("stall dump #", dump)
+
+    def test_the_in_flight_marker_is_gone_after_a_dump(self):
+        out, dump = self.run_child(True)
+        self.assertIn("stall dump #1", dump)
+        self.assertFalse(self.marker_left)
+
+    def test_a_run_that_died_while_dumping_switches_capture_off_by_itself_next_launch(self):
+        out, dump = self.run_child(True, PRE_MARKER="1")
+        self.assertEqual(out.returncode, 0, out.stderr[-600:])
+        self.assertIn("the last run ended while a stack dump was being written: stack capture is now switched off", out.stdout)
+        self.assertIn("SETTINGS tenant_off=True capture=False", out.stdout)
+        self.assertNotIn("stall dump #", dump)                               # and nothing is dumped this run
+        self.assertFalse(self.marker_left)
 
     def test_with_the_setting_off_nothing_is_dumped_and_the_app_survives(self):
         out, dump = self.run_child(False)
@@ -74,7 +119,7 @@ class SafeStallStacks(unittest.TestCase):
 
     def test_the_signal_is_only_sent_after_the_handler_is_registered(self):
         start = SOURCE.index("def _request_stall_dump")
-        body = SOURCE[start:start + 1200]
+        body = SOURCE[start:start + 4000]
         self.assertLess(body.index('if not stall_dump["ready"]'), body.index("pthread_kill"))
 
     def test_capture_defaults_off_and_a_one_time_migration_turns_it_off_for_old_profiles(self):

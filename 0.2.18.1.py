@@ -2869,6 +2869,94 @@ def flush_log_queue(timeout_sec: float = 2.0) -> None:
         pass
 
 
+_LOG_QUEUE_MAX = 20000                  # lines waiting for the writer thread; more than this are dropped and counted (the queue used to be unbounded)
+_LOG_FLOOD_WINDOW_S = 10.0
+_LOG_FLOOD_MAX_PER_WINDOW = 1000         # one message template, 100 lines a second for ten seconds: far above anything a show writes (the busiest tag is about a line a second)
+_LOG_VOLUME_EVERY_S = 600.0
+_LOG_VOLUME_MIN_LINES = 6000             # the volume line is written only when a ten-minute stretch carried at least this many lines
+
+
+class _LogFloodGuard(logging.Filter):
+    """Keeps a runaway log message from filling the disk and the log queue.
+
+    2026-11-28: SingWS on one Mac wrote 2.1 GB of file data in three hours (190 KB/s, a stereo-audio-sized stream, from the log writer thread) while its memory grew
+    by 1 GB in 80 minutes; every log line went through an UNBOUNDED queue to one writer. This filter caps any one message template at `_LOG_FLOOD_MAX_PER_WINDOW`
+    lines per window (the rest are counted, and ONE summary line names it), and every `_LOG_VOLUME_EVERY_S` it says which tags wrote the most when the volume was high,
+    so the next log names the flooder. Nothing is changed for a normal show: it never comes near the cap."""
+
+    def __init__(self):
+        super().__init__()
+        self._lock = threading.Lock()
+        self._busy = threading.local()
+        self._window_start = time.monotonic()
+        self._counts: dict = {}
+        self._suppressed: dict = {}
+        self._dropped = 0
+        self._volume_start = self._window_start
+        self._volume_lines = 0
+        self._volume_tags: dict = {}
+
+    def note_dropped(self) -> None:
+        with self._lock:
+            self._dropped += 1
+
+    @staticmethod
+    def _template(record) -> str:
+        return str(getattr(record, "msg", ""))[:48]
+
+    def filter(self, record) -> bool:
+        if getattr(self._busy, "on", False):
+            return True
+        key = self._template(record)
+        now = time.monotonic()
+        summaries: list = []
+        with self._lock:
+            if now - self._window_start >= _LOG_FLOOD_WINDOW_S:
+                if self._suppressed:
+                    top = sorted(self._suppressed.items(), key=lambda kv: -kv[1])[:3]
+                    summaries.append("[LOG] flood guard: dropped " + ", ".join(f"{n} lines of {k!r}" for k, n in top)
+                                     + f" in the last {int(_LOG_FLOOD_WINDOW_S)} s (one message template may write at most {_LOG_FLOOD_MAX_PER_WINDOW} lines per window)")
+                if self._dropped:
+                    summaries.append(f"[LOG] the log queue was full: {self._dropped} lines dropped in the last {int(_LOG_FLOOD_WINDOW_S)} s")
+                self._window_start, self._counts, self._suppressed, self._dropped = now, {}, {}, 0
+            n = self._counts.get(key, 0) + 1
+            self._counts[key] = n
+            allowed = n <= _LOG_FLOOD_MAX_PER_WINDOW
+            if not allowed:
+                self._suppressed[key] = self._suppressed.get(key, 0) + 1
+            else:
+                self._volume_lines += 1
+                tag = key.lstrip()[:24]
+                tag = tag[: tag.find("]") + 1] if tag.startswith("[") and "]" in tag else "(untagged)"
+                self._volume_tags[tag] = self._volume_tags.get(tag, 0) + 1
+            if now - self._volume_start >= _LOG_VOLUME_EVERY_S:
+                if self._volume_lines >= _LOG_VOLUME_MIN_LINES:
+                    top = sorted(self._volume_tags.items(), key=lambda kv: -kv[1])[:5]
+                    summaries.append(f"[LOG-VOLUME] {self._volume_lines} lines in {int(now - self._volume_start)} s; busiest: " + ", ".join(f"{t}={c}" for t, c in top))
+                self._volume_start, self._volume_lines, self._volume_tags = now, 0, {}
+        if summaries:
+            self._busy.on = True
+            try:
+                target = logging.getLogger(getattr(record, "name", None))
+                for text in summaries:
+                    target.info(text)
+            except Exception:
+                pass
+            finally:
+                self._busy.on = False
+        return allowed
+
+
+def _make_bounded_enqueue(log_queue, guard):
+    """QueueHandler.enqueue that never blocks and never lets the queue grow past its bound."""
+    def enqueue(record):
+        try:
+            log_queue.put_nowait(record)
+        except queue.Full:
+            guard.note_dropped()
+    return enqueue
+
+
 def setup_logging():
     """Setup comprehensive logging system"""
     # Create log filename with today's date
@@ -2916,8 +3004,11 @@ def setup_logging():
 
     if sinks:
         try:
-            log_queue = queue.SimpleQueue()
+            log_queue = queue.Queue(maxsize=_LOG_QUEUE_MAX)
             queue_handler = logging.handlers.QueueHandler(log_queue)
+            _flood_guard = _LogFloodGuard()
+            queue_handler.addFilter(_flood_guard)
+            queue_handler.enqueue = _make_bounded_enqueue(log_queue, _flood_guard)
             queue_handler._singws_queue_handler = True
             queue_handler._singws_file_handler = any(
                 bool(getattr(h, "_singws_file_handler", False)) for h in sinks
@@ -3902,6 +3993,8 @@ def _drive_keepalive_loop(stop: "threading.Event", candidates, interval: float, 
 STALL_STACK_FILE_MAX_BYTES = 4 * 1024 * 1024   # singws_stall_stacks.log is restarted at launch once it grows past this
 STALL_STACK_MIN_INTERVAL_S = 5.0               # at most one all-thread stack dump per this many seconds
 STALL_STACK_MAX_DUMPS_PER_SESSION = 150
+STALL_STACK_QUIET_AFTER_LAUNCH_S = 60.0        # no stack dump in the first minute: threads are being created and torn down (two of the three 2026-11-28 crashes were at start / right after)
+STALL_STACK_MARKER_NAME = ".stall_dump_inflight"   # written before a dump signal, removed right after: found at launch = the last run died while dumping
 
 
 def _install_main_thread_watchdog(owner, threshold_ms: int = 120):
@@ -4044,18 +4137,38 @@ def _install_main_thread_watchdog(owner, threshold_ms: int = 120):
         # crashed the app on 2026-08-09 (use-after-free in frame_back_get).
         # faulthandler's signal handler is built for this: this thread only SENDS a signal to the main thread, and the handler then
         # runs ON the main thread and writes every thread's traceback straight to a file. Nothing happens until a stall is detected.
-        stall_dump = {"ready": False, "count": 0, "last": 0.0, "file": None}
+        stall_dump = {"ready": False, "count": 0, "last": 0.0, "file": None, "started": time.monotonic()}
         try:
             import faulthandler as _faulthandler
             import signal as _signal
 
             _dump_path = LOGS_DIR / "singws_stall_stacks.log"
+            _marker_path = LOGS_DIR / STALL_STACK_MARKER_NAME
+            try:
+                if _marker_path.exists():
+                    # The last run died WHILE a stack dump was being written (2026-11-28: three SIGSEGVs inside faulthandler on one Mac). Whatever the cause, the
+                    # diagnostic must never be what takes a show down twice: switch it off on this Mac and say so.
+                    _marker_path.unlink()
+                    _owner_settings = getattr(owner, "settings", None)
+                    if isinstance(_owner_settings, dict):
+                        _owner_settings["stall_stack_capture_tenant_off"] = True
+                        _owner_settings["stall_stack_capture"] = False
+                        try:
+                            owner.save_settings()
+                        except Exception:
+                            pass
+                    _diag("[STALL] the last run ended while a stack dump was being written: stack capture is now switched off on this Mac")
+            except Exception:
+                pass
             try:
                 _mode = "w" if (_dump_path.exists() and _dump_path.stat().st_size > STALL_STACK_FILE_MAX_BYTES) else "a"
             except OSError:
                 _mode = "a"
             _dump_fh = open(_dump_path, _mode, buffering=1, encoding="utf-8")
-            _faulthandler.register(_signal.SIGUSR2, file=_dump_fh, all_threads=True, chain=False)
+            # MAIN THREAD ONLY (all_threads=False). With all_threads=True faulthandler walks every thread's frames from inside the signal handler while those threads
+            # run and exit; on Python 3.14.5 that crashed the app three times in one night (tstate_is_freed / _PyFrame_SafeGetCode, 2026-11-28). The signal is sent to the
+            # main thread, so the handler dumps the stack of the thread that is actually frozen, which needs no other thread's state.
+            _faulthandler.register(_signal.SIGUSR2, file=_dump_fh, all_threads=False, chain=False)
             stall_dump["file"] = _dump_fh
             stall_dump["ready"] = True
             owner._stall_dump_file = _dump_fh
@@ -4066,10 +4179,12 @@ def _install_main_thread_watchdog(owner, threshold_ms: int = 120):
                 pass
 
         def _request_stall_dump(gap_s: float, force: bool = False) -> str:
-            """Ask the main thread to write all thread stacks to singws_stall_stacks.log. Returns the text for the [STALL] log line."""
+            """Ask the main thread to write ITS stack to singws_stall_stacks.log (the frozen thread; no other thread is walked). Returns the text for the [STALL] log line."""
             if not stall_dump["ready"]:
                 return "(stack dump unavailable)"
             now = time.monotonic()
+            if now - float(stall_dump["started"]) < STALL_STACK_QUIET_AFTER_LAUNCH_S:
+                return "(stack dump skipped: the first minute after launch)"
             if stall_dump["count"] >= STALL_STACK_MAX_DUMPS_PER_SESSION:
                 return "(stack dump limit reached for this session)"
             if not force and now - float(stall_dump["last"]) < STALL_STACK_MIN_INTERVAL_S:
@@ -4080,9 +4195,24 @@ def _install_main_thread_watchdog(owner, threshold_ms: int = 120):
                 number = stall_dump["count"]
                 fh = stall_dump["file"]
                 fh.write(f"\n===== {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} stall dump #{number} (blocked for ~{int(gap_s * 1000)}ms so far) =====\n")
+                try:
+                    # the other threads' names (a Python-level, GIL-protected read: it touches no frames), so a main thread stuck on a lock can be matched to its workers
+                    fh.write("threads: " + ", ".join(sorted(str(t.name) for t in threading.enumerate())) + "\n")
+                except Exception:
+                    pass
                 fh.flush()
+                _marker = LOGS_DIR / STALL_STACK_MARKER_NAME
+                try:
+                    _marker.write_text(str(number))
+                except OSError:
+                    pass
                 _signal.pthread_kill(main_ident, _signal.SIGUSR2)
-                return f"(all-thread stacks written to singws_stall_stacks.log as dump #{number})"
+                time.sleep(0.3)                    # the handler runs on the main thread at once; still here after this = it came back safely
+                try:
+                    _marker.unlink()
+                except OSError:
+                    pass
+                return f"(main-thread stack written to singws_stall_stacks.log as dump #{number})"
             except Exception as exc:
                 return f"(stack dump failed: {exc})"
 
