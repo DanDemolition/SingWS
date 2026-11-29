@@ -6,7 +6,9 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 PATH = Path(__file__).parent / "tools" / "intel_kit" / "intel_selfcheck.py"
@@ -139,6 +141,68 @@ class LogTests(unittest.TestCase):
         r = sc.Report()
         sc.check_log(r, Path(tempfile.mkdtemp()), "1.0.4.5")
         self.assertEqual((r.counts["WARN"], r.counts["FAIL"]), (1, 0))
+
+
+class CrashAndSizeTests(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        (self.home / "logs").mkdir()
+        self.fake_home = Path(tempfile.mkdtemp())
+        (self.fake_home / "Library" / "Logs" / "DiagnosticReports").mkdir(parents=True)
+        import unittest.mock as mock
+        patcher = mock.patch.object(sc.Path, "home", return_value=self.fake_home)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def reports(self):
+        return self.fake_home / "Library" / "Logs" / "DiagnosticReports"
+
+    def test_no_reports_and_normal_sizes_are_green(self):
+        r = sc.Report()
+        sc.check_crashes_and_sizes(r, self.home)
+        self.assertEqual((r.counts["FAIL"], r.counts["WARN"], r.counts["PASS"]), (0, 0, 2), r.lines)
+
+    def test_a_recent_crash_report_is_a_failure_with_its_name_and_an_old_one_is_not(self):
+        (self.reports() / "SingWS-2026-11-28-231902.ips").write_text("{}")
+        old = self.reports() / "SingWS-2026-01-01-000000.ips"
+        old.write_text("{}")
+        import os as _os
+        _os.utime(old, (time.time() - 30 * 86400,) * 2)
+        r = sc.Report()
+        sc.check_crashes_and_sizes(r, self.home)
+        text = "\n".join(r.lines)
+        self.assertEqual(r.counts["FAIL"], 1, text)
+        self.assertIn("SingWS-2026-11-28-231902.ips", text)
+        self.assertNotIn("2026-01-01", text)
+
+    def test_resource_reports_a_huge_log_and_a_leftover_marker_are_warnings(self):
+        (self.reports() / "SingWS_2026-11-29-003904_Mac.diag").write_text("x")
+        (self.home / "logs" / "singws_2026-11-28.log").write_bytes(b"0" * 1024)
+        (self.home / "logs" / ".stall_dump_inflight").write_text("1")
+        r = sc.Report()
+        with unittest.mock.patch.object(sc.Path, "stat", autospec=True, side_effect=lambda self_, *a, **k: type("S", (), {"st_size": 80 * 1048576, "st_mtime": time.time()})() if self_.name.endswith(".log") else os.stat(self_)):
+            sc.check_crashes_and_sizes(r, self.home)
+        text = "\n".join(r.lines)
+        self.assertEqual(r.counts["FAIL"], 0, text)
+        self.assertIn("resource report", text)
+        self.assertIn("unusually large", text)
+        self.assertIn("marker is present", text)
+
+
+class NewLogLineTests(unittest.TestCase):
+    def test_the_flood_guard_and_the_self_switched_off_dump_lines_are_warned_about(self):
+        d = Path(tempfile.mkdtemp())
+        (d / "logs").mkdir()
+        text = GOOD_LOG + "[22:00:00] [INFO] [LOG] flood guard: dropped 4000 lines of '[X] y' in the last 10 s\n[22:00:01] [INFO] [LOG-VOLUME] 9000 lines in 600 s; busiest: [X]=8000\n" \
+                          "[22:00:02] [INFO] [STALL] the last run ended while a stack dump was being written: stack capture is now switched off on this Mac\n"
+        (d / "logs" / "singws_2026-11-28.log").write_text(text)
+        r = sc.Report()
+        sc.check_log(r, d, "1.0.4.5")
+        out = "\n".join(r.lines)
+        self.assertIn("a log message was cut off for flooding", out)
+        self.assertIn("heavy logging", out)
+        self.assertIn("the previous run died while dumping a stack", out)
+        self.assertEqual(r.counts["FAIL"], 0, out)
 
 
 class KitTests(unittest.TestCase):

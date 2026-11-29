@@ -332,11 +332,55 @@ def check_log(r: Report, home: Path, expect_version: str) -> None:
     if stalls:
         big = sorted((int(x) for x in stalls), reverse=True)
         r.note(f"freezes: {len(stalls)} (over a second: {sum(1 for x in big if x >= 1000)}; worst {big[0]} ms)")
+    for pattern, label, level in ((r"\[LOG\] flood guard: .*", "a log message was cut off for flooding", "warn"), (r"\[LOG\] the log queue was full: .*", "the log queue overflowed", "warn"),
+                                  (r"\[LOG-VOLUME\] .*", "heavy logging", "note"), (r"\[STALL\] the last run ended while a stack dump was being written.*", "the previous run died while dumping a stack", "warn")):
+        hit = re.findall(pattern, since)
+        if hit:
+            (r.warn if level == "warn" else r.note)(f"{label}: " + hit[-1][:200] + ("  (send the log)" if level == "warn" else ""))
+    dumps = len(re.findall(r"\[STALL\] main-thread stack .*written to singws_stall_stacks", since))
+    if dumps:
+        r.note(f"stall stacks written this launch: {dumps}")
     for pattern, label in ((r"Chromium's page stopped", "KaraFun's page stopped"), (r"the player has not come up", "the player never came up"), (r"clock has not moved", "a song's clock stuck at 0"),
                            (r"ignored \d stops", "the player ignored stops")):
         n = len(re.findall(pattern, since))
         if n:
             r.warn(f"{label}: {n} time(s) (the app restarted the player for it: say if a song was lost)")
+
+
+def check_crashes_and_sizes(r: Report, home: Path, days: float = 3.0) -> None:
+    """Crash reports macOS wrote for SingWS (the 2026-11-28 crashes were found in these), and anything under ~/SingWS that grew far too large."""
+    r.head("5b. Crashes and sizes")
+    reports = Path.home() / "Library" / "Logs" / "DiagnosticReports"
+    found = []
+    if reports.is_dir():
+        cutoff = time.time() - days * 86400
+        for p in list(reports.glob("SingWS*.ips")) + list(reports.glob("SingWS*.crash")) + list(reports.glob("SingWS*.diag")):
+            try:
+                if p.stat().st_mtime >= cutoff:
+                    found.append(p)
+            except OSError:
+                pass
+    crashes = [p for p in found if p.suffix in (".ips", ".crash")]
+    other = [p for p in found if p.suffix == ".diag"]
+    if crashes:
+        r.fail(f"{len(crashes)} SingWS crash report(s) in the last {int(days)} days: send these files: " + ", ".join(sorted(p.name for p in crashes)[:6]))
+        r.note(f"they are in {reports}")
+    else:
+        r.passed(f"no SingWS crash reports in the last {int(days)} days")
+    if other:
+        r.warn(f"{len(other)} resource report(s) (too many disk writes or too much CPU): " + ", ".join(sorted(p.name for p in other)[:4]) + ": send them too")
+    big = []
+    for path in sorted(home.glob("*.json")) + sorted((home / "logs").glob("*")) if home.is_dir() else []:
+        try:
+            mb = path.stat().st_size / 1048576
+        except OSError:
+            continue
+        if mb >= (60 if path.parent.name == "logs" else 100):
+            big.append(f"{path.name} {mb:.0f} MB")
+    (r.passed if not big else r.warn)("no data or log file is unusually large" if not big else "unusually large: " + ", ".join(big[:5]) + " (a runaway log or a very large library: send me the file names and sizes)")
+    inflight = home / "logs" / ".stall_dump_inflight"
+    if inflight.exists():
+        r.warn("the freeze-diagnostic marker is present: the last run ended while writing a stack dump (1.0.4.6 turns that diagnostic off by itself on the next launch)")
 
 
 CHECKLIST = """
@@ -371,6 +415,7 @@ def main(argv=None) -> int:
         check_queue_state(r, app, args.expect_arch)
     check_settings(r, home)
     check_log(r, home, args.expect_version)
+    check_crashes_and_sizes(r, home)
     r.lines.append(CHECKLIST)
     text = r.text()
     print(text)
