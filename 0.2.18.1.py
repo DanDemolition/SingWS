@@ -61015,10 +61015,16 @@ class KaraokeApp(QWidget):
                 # before the local-tombstone branch: re-pushing removals for
                 # rows the server itself reports as terminal churned the
                 # network and flip-flopped removed_ids on every pass.
-                removed_count = self._remove_local_remote_request_by_id(
-                    request_id,
-                    reason=f"server_{state or ('removed' if removed_at else 'completed')}",
-                )
+                # Most terminal rows are old history that is nowhere in the queue: skip the full queue scan for those
+                # (show 2026-11-29: this scan showed up in stall dumps every poll with ~100 history rows). local_remote_ids
+                # was read from the queue above and only shrinks during this loop, so a miss here means "not present".
+                if request_id in local_remote_ids:
+                    removed_count = self._remove_local_remote_request_by_id(
+                        request_id,
+                        reason=f"server_{state or ('removed' if removed_at else 'completed')}",
+                    )
+                else:
+                    removed_count = 0
                 if self._remove_deferred_remote_add_by_id(request_id):
                     removed_count += 1
                 try:
