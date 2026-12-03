@@ -3207,6 +3207,25 @@ def _diag(msg: str):
     except Exception:
         pass
 
+def _malloc_in_use():
+    """(MB, thousand blocks) the C allocator reports in use across all zones (macOS), or None. Splits native small-allocation growth
+    (what the show of 2026-11-29 grew by ~10-20 MB per song) from window-surface and GPU memory in the [MEMORY-SONG] line."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        import ctypes
+        class _Stats(ctypes.Structure):
+            _fields_ = [("blocks_in_use", ctypes.c_uint), ("size_in_use", ctypes.c_size_t),
+                        ("max_size_in_use", ctypes.c_size_t), ("size_allocated", ctypes.c_size_t)]
+        lib = ctypes.CDLL(None)
+        lib.malloc_zone_statistics.argtypes = [ctypes.c_void_p, ctypes.POINTER(_Stats)]
+        st = _Stats()
+        lib.malloc_zone_statistics(None, ctypes.byref(st))
+        return st.size_in_use / (1024 * 1024), st.blocks_in_use // 1000
+    except Exception:
+        return None
+
+
 def _diag_rate_limited(key: str, msg: str, interval_sec: float = 60.0):
     """Log routine diagnostics at most once per key/interval."""
     try:
@@ -3990,7 +4009,7 @@ def _drive_keepalive_loop(stop: "threading.Event", candidates, interval: float, 
                 chosen.pop(volume, None)    # moved, unmounted or unplugged: pick another file next time
 
 
-STALL_STACK_FILE_MAX_BYTES = 4 * 1024 * 1024   # singws_stall_stacks.log is restarted at launch once it grows past this
+STALL_STACK_FILE_MAX_BYTES = 1 * 1024 * 1024   # singws_stall_stacks.log is restarted at launch once it grows past this
 STALL_STACK_MIN_INTERVAL_S = 5.0               # at most one all-thread stack dump per this many seconds
 STALL_STACK_MAX_DUMPS_PER_SESSION = 150
 STALL_STACK_QUIET_AFTER_LAUNCH_S = 60.0        # no stack dump in the first minute: threads are being created and torn down (two of the three 2026-11-28 crashes were at start / right after)
@@ -29240,7 +29259,7 @@ class KaraokeApp(QWidget):
                 f"[MEMORY-SONG] phase={phase} n={n} rss_mb={rss:.0f} d_rss={rss - prev.get('rss', rss):+.0f} "
                 f"py_blocks_k={blocks // 1000} d_blocks_k={(blocks - prev.get('blocks', blocks)) // 1000:+d} "
                 f"widgets={widgets} d_widgets={widgets - prev.get('widgets', widgets):+d} timers={timers} threads={threading.active_count()} "
-                f"fds={fds} singer={singer!r}"
+                f"fds={fds} singer={singer!r}" + (lambda m: f" malloc_mb={m[0]:.0f} malloc_blocks_k={m[1]}" if m else "")(_malloc_in_use())
             )
         except Exception as exc:
             _diag_rate_limited("song_memory_failure", f"[MEMORY-SONG] unavailable error={exc}", 1800.0)
@@ -48074,13 +48093,20 @@ class KaraokeApp(QWidget):
             if finished_state["count"] < worker_count:
                 return
             if mode == "turbo":
-                try:
-                    with _transition_analysis_cache_lock:
-                        if _transition_analysis_cache_loaded:
-                            _transition_analysis_cache.save()
-                except Exception as exc:
-                    _diag(f"[TRANSITION] final turbo cache flush failed: {exc}")
-                _loudness_save_cache()
+                # Serialising the whole cache took 1-4 s ON THE GUI THREAD at the end of a scan (show 2026-11-29: a 4.4 s freeze,
+                # transition_analysis.save -> dataclasses.asdict). The same lock-protected calls now run on a worker thread.
+                def _final_turbo_flush():
+                    try:
+                        with _transition_analysis_cache_lock:
+                            if _transition_analysis_cache_loaded:
+                                _transition_analysis_cache.save()
+                    except Exception as exc:
+                        _diag(f"[TRANSITION] final turbo cache flush failed: {exc}")
+                    try:
+                        _loudness_save_cache()
+                    except Exception as exc:
+                        _diag(f"[LOUDNESS] final turbo cache flush failed: {exc}")
+                threading.Thread(target=_final_turbo_flush, name="turbo-cache-flush", daemon=True).start()
             self._analyze_running = False
             cancelled = coordinator.is_cancelled()
             try:
@@ -61015,16 +61041,10 @@ class KaraokeApp(QWidget):
                 # before the local-tombstone branch: re-pushing removals for
                 # rows the server itself reports as terminal churned the
                 # network and flip-flopped removed_ids on every pass.
-                # Most terminal rows are old history that is nowhere in the queue: skip the full queue scan for those
-                # (show 2026-11-29: this scan showed up in stall dumps every poll with ~100 history rows). local_remote_ids
-                # was read from the queue above and only shrinks during this loop, so a miss here means "not present".
-                if request_id in local_remote_ids:
-                    removed_count = self._remove_local_remote_request_by_id(
-                        request_id,
-                        reason=f"server_{state or ('removed' if removed_at else 'completed')}",
-                    )
-                else:
-                    removed_count = 0
+                removed_count = self._remove_local_remote_request_by_id(
+                    request_id,
+                    reason=f"server_{state or ('removed' if removed_at else 'completed')}",
+                )
                 if self._remove_deferred_remote_add_by_id(request_id):
                     removed_count += 1
                 try:
@@ -64863,6 +64883,10 @@ class DetachedPainterTicker(QFrame):
         ticker_window = objc.objc_object(c_void_p=int(self._view.winId())).window()
         if host_window is None or ticker_window is None:
             raise RuntimeError("Ticker/output native window unavailable")
+        # Show 2026-11-29 (three screens): about 14 of 153 stall dumps sat in this native ordering call. It is timed here and logged only when
+        # slow, so the next show says whether this call is the real cost (the tests pin the exact native calls, so none were added).
+        import time as _time   # local: the ordering tests exec this function in a bare namespace
+        _order_t0 = _time.monotonic()
         ticker_window.setLevel_(host_window.level())
         # macOS hides Tool windows whenever the app is not frontmost (NSWindow.hidesOnDeactivate, on by default), so opening
         # another app's window made the audience ticker vanish (reported 2026-10-11; reproduced with a probe window).
@@ -64877,6 +64901,9 @@ class DetachedPainterTicker(QFrame):
         except Exception:
             pass                                                   # never let the stacking helper stop the ticker from being ordered
         ticker_window.orderWindow_relativeTo_(NSWindowAbove, base)
+        _order_ms = (_time.monotonic() - _order_t0) * 1000.0
+        if _order_ms >= 80.0:
+            _diag_rate_limited("ticker_order_slow", f"[TICKER] native window ordering took {_order_ms:.0f} ms", 60.0)
 
     def sync_surface_geometry(self):
         try:

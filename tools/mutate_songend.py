@@ -67,7 +67,7 @@ PATTERNS = [
 
 def generate(text):
     lines = text.split("\n")
-    first = next(i for i, l in enumerate(lines) if "pub fn event" in l)
+    first = next(i for i, l in enumerate(lines) if os.environ.get("MUTATE_FROM", "pub fn event") in l)
     out = []
     for ln in range(first, len(lines)):
         line = lines[ln]
