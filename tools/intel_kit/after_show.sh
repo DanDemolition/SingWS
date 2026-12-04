@@ -12,10 +12,10 @@ done
 T=$(mktemp -d); D="$T/singws-show-$(date +%Y%m%d-%H%M)"; mkdir -p "$D"
 for f in $LOGS; do cp "$f" "$D/"; done
 # The self-check reports on the Desktop (SingWS-intel-checks-*.txt): the newest three from the last 3 days.
-CHECKS=$(find "$HOME/Desktop" -maxdepth 1 -name "SingWS-intel-checks-*.txt" -mtime -3 2>/dev/null | sort | tail -3)
+CHECKS=$(find "$HOME/Desktop" -maxdepth 1 -name "SingWS-intel-checks-*.txt" -mtime -3 2>/dev/null | sort | tail -3 || true)
 if [[ -n "$CHECKS" ]]; then mkdir -p "$D/checks"; for f in $CHECKS; do cp "$f" "$D/checks/"; done; fi
 # Native crash reports (the app log only catches Python errors): SingWS/Python .ips files from the last 3 days, if any.
-IPS=$(find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 \( -name "SingWS*.ips" -o -name "Python*.ips" -o -name "singws-shell*.ips" -o -name "SingWS*.crash" \) -mtime -3 2>/dev/null | sort | tail -10)
+IPS=$(find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 \( -name "SingWS*.ips" -o -name "Python*.ips" -o -name "singws-shell*.ips" -o -name "SingWS*.crash" \) -mtime -3 2>/dev/null | sort | tail -10 || true)
 if [[ -n "$IPS" ]]; then mkdir -p "$D/crash-reports"; for f in $IPS; do cp "$f" "$D/crash-reports/"; done; fi
 { echo "{"; (grep -E '^  "(transport_shadow|transport_drive|transport_drive_media_end|transport_drive_watchdog|queue_shadow|plan_shadow|start_shadow|start_drive|scan_engine|platform_shadow|logpack_shadow|relay_msg_shadow|waitlist_snapshot|stall_stack_capture|settings_shadow|queue_state_shadow|store_shadow|wire_shadow|publish_live_state|shell_commands|queue_mode|karaoke_audio_engine|rust_evidence_defaults_migrated|transport_shadow_default_on_migrated)":' "$HOME_DIR/settings.json" || true) | sed -E 's/,[[:space:]]*$//' | paste -sd, - | sed 's/^/ /'; echo "}"; } > "$D/settings.json"
 # The newest Python-free readiness run (check_python_free.sh), if any: EVERYTHING in its folder except the extracted song copy (song/, megabytes): the report, the summary, the
