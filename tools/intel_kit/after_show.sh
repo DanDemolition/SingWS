@@ -7,7 +7,7 @@ LOGS=$( { find "$HOME_DIR/logs" -name "singws_*.log*" -mtime -3 2>/dev/null | so
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # Run the self-check now (read-only) so its report is fresh and goes into the zip; a failure to run it never stops the zip.
 for CHK in "$HERE/../run_intel_checks.sh" "$HERE/run_intel_checks.sh"; do
-  if [[ -f "$CHK" ]]; then ( cd "$(dirname "$CHK")" && timeout 180 bash "$CHK" >/dev/null 2>&1 ) || true; break; fi
+  if [[ -f "$CHK" ]]; then ( cd "$(dirname "$CHK")" && bash "$CHK" >/dev/null 2>&1 ) || true; break; fi   # no `timeout`: a stock macOS does not have it
 done
 T=$(mktemp -d); D="$T/singws-show-$(date +%Y%m%d-%H%M)"; mkdir -p "$D"
 for f in $LOGS; do cp "$f" "$D/"; done
