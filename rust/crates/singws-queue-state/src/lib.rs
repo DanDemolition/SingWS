@@ -41,6 +41,8 @@ struct Settings {
     waitlist: bool,
     locked: bool,
     defer: bool,
+    /// `waitlist_stale_hours` (`_waiting_for_add_stale_cutoff_seconds`): 0/absent = 24, clamped to 1..168.
+    stale_hours: f64,
 }
 
 impl Settings {
@@ -52,7 +54,11 @@ impl Settings {
             waitlist: cfg.get("waitlist").or_else(|| cfg.get("use_waiting_for_add")).map(truthy).unwrap_or(false),
             locked: cfg.get("rotation_locked").map(truthy).unwrap_or(false),
             defer: cfg.get("defer").map(truthy).unwrap_or(false),
+            stale_hours: cfg.get("waitlist_stale_hours").and_then(|v| to_f64(Some(v))).filter(|h| *h != 0.0).unwrap_or(24.0),
         }
+    }
+    fn stale_cutoff_secs(&self) -> f64 {
+        self.stale_hours.max(1.0).min(168.0) * 3600.0
     }
     fn rotation(&self) -> bool {
         self.mode.trim().to_lowercase() == "rotation"
@@ -494,6 +500,85 @@ fn is_waiting_row(row: &Value) -> bool {
         return true;
     }
     !first_truthy_str(row, &["pending_reason", "last_error", "attention_reason"]).trim().is_empty()
+}
+
+/// `_remote_request_timestamp`: the first present field that is a number above 1e9, or an ISO-8601 text. A text with no UTC offset is read as
+/// UTC here (Python reads it as local time; the model has no timezone, and the cutoff is a day or more).
+fn request_timestamp(row: &Value) -> f64 {
+    for key in ["received_at_server", "server_received_at", "waitlisted_at", "attention_at", "requested_at_client", "requested_at", "created_at", "submitted_at", "received_at", "request_time", "ts", "time"] {
+        let Some(v) = row.get(key) else { continue };
+        let empty = matches!(v, Value::Null) || matches!(v, Value::String(t) if t.is_empty());
+        if empty {
+            continue;
+        }
+        if let Some(f) = to_f64(Some(v)) {
+            if matches!(v, Value::Number(_) | Value::String(_)) {
+                if f > 1_000_000_000.0 {
+                    return f;
+                }
+                continue;
+            }
+        }
+        if let Value::String(t) = v {
+            if let Some(f) = parse_iso_utc(t.trim()) {
+                return f;
+            }
+        }
+    }
+    0.0
+}
+
+/// `YYYY-MM-DD[T ]HH:MM[:SS[.ffffff]][Z|+HH:MM|-HH:MM]` -> seconds since the epoch (UTC when no offset is given).
+fn parse_iso_utc(t: &str) -> Option<f64> {
+    let b = t.as_bytes();
+    if b.len() < 16 || b[4] != b'-' || b[7] != b'-' || !(b[10] == b'T' || b[10] == b' ') || b[13] != b':' {
+        return None;
+    }
+    let num = |a: usize, z: usize| t.get(a..z).and_then(|x| x.parse::<i64>().ok());
+    let (y, mo, d, h, mi) = (num(0, 4)?, num(5, 7)?, num(8, 10)?, num(11, 13)?, num(14, 16)?);
+    let mut rest = &t[16..];
+    let mut sec = 0.0;
+    if rest.starts_with(':') {
+        sec = num(17, 19)? as f64;
+        rest = &t[19..];
+        if rest.starts_with('.') {
+            let digits: String = rest[1..].chars().take_while(|c| c.is_ascii_digit()).collect();
+            sec += format!("0.{digits}").parse::<f64>().ok()?;
+            rest = &rest[1 + digits.len()..];
+        }
+    }
+    let offset = if rest.is_empty() || rest == "Z" {
+        0
+    } else if (rest.starts_with('+') || rest.starts_with('-')) && rest.len() >= 6 && rest.as_bytes()[3] == b':' {
+        let sign = if rest.starts_with('-') { -1 } else { 1 };
+        sign * (rest.get(1..3)?.parse::<i64>().ok()? * 3600 + rest.get(4..6)?.parse::<i64>().ok()? * 60)
+    } else {
+        return None;
+    };
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 {
+        return None;
+    }
+    // days from civil (Howard Hinnant)
+    let yy = if mo <= 2 { y - 1 } else { y };
+    let era = yy.div_euclid(400);
+    let yoe = yy - era * 400;
+    let doy = (153 * (if mo > 2 { mo - 3 } else { mo + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    Some((days * 86400 + h * 3600 + mi * 60 - offset) as f64 + sec)
+}
+
+/// `_is_stale_waiting_for_add_request` at logical time `now`.
+fn is_stale_waiting(row: &Value, now: f64, cutoff_secs: f64) -> bool {
+    if !is_waiting_row(row) {
+        return false;
+    }
+    let state = state_of(row, &["state"]);
+    if matches!(state.as_str(), "accepted" | "active" | "delivered" | "completed" | "sung" | "removed" | "skipped") {
+        return false;
+    }
+    let stamp = request_timestamp(row);
+    stamp > 0.0 && now - stamp > cutoff_secs
 }
 
 /// `_waitlist_evening_key`: `(now - 6 h).strftime("%Y-%m-%d")` for a LOCAL wall-clock time given as seconds since 1970-01-01 00:00 local
@@ -1020,6 +1105,10 @@ impl State {
             self.attention.remove(&rid);
             return;
         }
+        if is_stale_waiting(&it, self.clock, self.cur.stale_cutoff_secs()) {
+            self.handled.insert(rid); // a past-show request is ignored (its server row is purged by the app; not modelled)
+            return;
+        }
         self.waitlist.insert(rid, it);
     }
 
@@ -1108,6 +1197,9 @@ impl State {
         }
         if let Some(v) = ev.get("defer") {
             self.cur.defer = truthy(v);
+        }
+        if let Some(v) = ev.get("waitlist_stale_hours") {
+            self.cur.stale_hours = to_f64(Some(v)).filter(|h| *h != 0.0).unwrap_or(24.0);
         }
         ROUTE_OK.into_pair()
     }
@@ -1461,15 +1553,25 @@ impl State {
             if self.handled.contains(&rid) {
                 continue;
             }
+            if is_stale_waiting(row, self.clock, self.cur.stale_cutoff_secs()) {
+                self.handled.insert(rid);
+                continue;
+            }
             candidates.insert(rid, row.clone());
         }
+        let mut stale_attention: Vec<u64> = Vec::new();
         for (rid, req) in &self.attention {
             // a failed add stays host-visible; a server row for the same id wins (setdefault)
             if self.handled.contains(rid) || local_ids.contains(rid) {
                 continue;
             }
+            if is_stale_waiting(req, self.clock, self.cur.stale_cutoff_secs()) {
+                stale_attention.push(*rid);
+                continue;
+            }
             candidates.entry(*rid).or_insert_with(|| req.clone());
         }
+        self.handled.extend(stale_attention);
         self.waitlist = candidates;
     }
 
@@ -2260,3 +2362,29 @@ mod host_key_tests {
     }
 }
 
+#[cfg(test)]
+mod stale_waitlist_tests {
+    use super::*;
+
+    #[test]
+    fn iso_timestamps_match_python() {
+        // expected values made by Python 3.14 datetime.fromisoformat (offset-less text read as UTC)
+        for (t, want) in [("2026-12-03T05:44:12Z", 1796276652.0), ("2026-12-03 05:44:12", 1796276652.0), ("2024-02-29T23:59:59.250+02:30", 1709242199.25),
+                          ("1999-12-31T23:59:00-05:00", 946702740.0), ("2026-12-03T05:44", 1796276640.0)] {
+            assert_eq!(parse_iso_utc(t), Some(want), "{t}");
+        }
+        assert_eq!(parse_iso_utc("tomorrow"), None);
+        assert_eq!(parse_iso_utc("2026-13-03T05:44:12Z"), None);
+    }
+
+    #[test]
+    fn stale_rule_reads_the_first_present_timestamp() {
+        let old = json!({"state": "waiting", "pending_reason": "x", "received_at_server": "", "requested_at": 1_700_000_000.0 - 90_000.0});
+        assert!(is_stale_waiting(&old, 1_700_000_000.0, 86_400.0));
+        assert!(!is_stale_waiting(&old, 1_700_000_000.0, 3_600.0 * 168.0));
+        let tiny = json!({"state": "waiting", "ts": 12345.0});
+        assert!(!is_stale_waiting(&tiny, 1_700_000_000.0, 3_600.0)); // below 1e9: ignored
+        let done = json!({"state": "completed", "requested_at": 1.0e9 + 5.0});
+        assert!(!is_stale_waiting(&done, 1_700_000_000.0, 3_600.0));
+    }
+}

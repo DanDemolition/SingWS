@@ -66,11 +66,13 @@ def _quiet(*_a, **_k):
 class World:
     """One bare app plus the alias tables that make snapshots comparable across runs and implementations."""
 
-    def __init__(self, queue_mode="rotation", limit=20, accepting=True, waitlist=False, tombstone_dir=None, rotation_locked=False, defer=False):
+    def __init__(self, queue_mode="rotation", limit=20, accepting=True, waitlist=False, tombstone_dir=None, rotation_locked=False, defer=False, stale_hours=None):
         self.m = load_app_module()
         self.dir = Path(tombstone_dir or tempfile.mkdtemp(prefix="singws-replay-world-"))
         self.clock = 1_700_000_000.0
         self.settings = {"queue_mode": queue_mode, "limit_pending_max": limit, "requests_accepting": bool(accepting), "waitlist": bool(waitlist), "rotation_locked": bool(rotation_locked), "defer": bool(defer)}
+        if stale_hours is not None:
+            self.settings["waitlist_stale_hours"] = stale_hours
         self.singer_alias: dict[str, str] = {}   # real singer_id -> S<n>
         self.entry_alias: dict[str, str] = {}    # real entry id (remote:N / local:uuid) -> R<N> / L<n>
         self.seen_singer_keys: set[str] = set()
@@ -234,6 +236,8 @@ class World:
         for k in ("queue_mode", "limit_pending_max", "requests_accepting", "rotation_locked"):
             if k in e:
                 self.app.settings[k] = e[k]
+        if "waitlist_stale_hours" in e:
+            self.app.settings["waitlist_stale_hours"] = e["waitlist_stale_hours"]
         if "waitlist" in e:
             self.app.settings["use_waiting_for_add"] = bool(e["waitlist"])
         if "defer" in e:
@@ -499,7 +503,7 @@ class PythonImpl(Implementation):
 
     def reset(self, config=None):
         cfg = dict(config or {})
-        self.world = World(queue_mode=cfg.get("queue_mode", "rotation"), limit=cfg.get("limit_pending_max", 20), accepting=cfg.get("requests_accepting", True), waitlist=cfg.get("waitlist", False), rotation_locked=cfg.get("rotation_locked", False), defer=cfg.get("defer", False))
+        self.world = World(queue_mode=cfg.get("queue_mode", "rotation"), limit=cfg.get("limit_pending_max", 20), accepting=cfg.get("requests_accepting", True), waitlist=cfg.get("waitlist", False), rotation_locked=cfg.get("rotation_locked", False), defer=cfg.get("defer", False), stale_hours=cfg.get("waitlist_stale_hours"))
 
     def apply(self, event):
         return self.world.apply(event)
@@ -942,7 +946,7 @@ def generate_stream(seed: int, length: int = 40, profile: str = "full") -> list[
         choices += ["restart", "stale_ref"]
         if profile != "core":  # waitlist pressure: re-lists in other shapes, toggling the setting, stale ids, id reuse
             choices += ["term", "term", "term_stale", "term_reuse", "ordr", "ordr", "ordr", "ordr", "ids", "ids", "ids", "play", "play", "flush", "flush", "defer_flip", "rename", "rename", "rename_merge", "rename_merge"]
-            choices += ["lock", "lock", "lock", "wl_relist", "wl_relist", "wl_as_pending", "wl_flip", "wl_stale", "wl_reuse", "wl_flags", "wl_add_hot", "wl_both", "wl_both"]
+            choices += ["lock", "lock", "lock", "wl_relist", "wl_relist", "wl_as_pending", "wl_flip", "wl_stale", "wl_reuse", "wl_flags", "wl_add_hot", "wl_both", "wl_both", "wl_old", "wl_old"]
             if snap["waitlist"]:
                 choices += ["wl_add_hot"] * 2
         if profile == "keyed":  # entries that carry a permanent host key, and stale terminal rows that reuse their id with every kind of key/source/title/singer
@@ -1002,6 +1006,20 @@ def generate_stream(seed: int, length: int = 40, profile: str = "full") -> list[
         elif pick == "wl_flip":
             wl = not wl
             emit({"op": "config", "waitlist": wl})
+        elif pick == "wl_old":
+            # a waiting row whose request time is older than the stale cutoff, in each timestamp shape the app reads (number, ISO text with
+            # and without an offset, a too-small number that is ignored), under several `waitlist_stale_hours` values
+            if rng.random() < 0.4:
+                emit({"op": "config", "waitlist_stale_hours": rng.choice([0, 1, 6, 24, 48, 168, 500, "bad"])})
+            base = dict(rng.choice(arrived)) if arrived and rng.random() < 0.5 else _req(rng.randint(6000, 6030), rng.choice(SINGERS), rng.choice(TITLES))
+            age = rng.choice([30, 4000, 90000, 200000, 700000])
+            at = 1_700_000_000.0 + len(stream) - age
+            iso = __import__("datetime").datetime.fromtimestamp(at, __import__("datetime").timezone.utc)
+            field = rng.choice(["received_at_server", "waitlisted_at", "requested_at", "created_at", "ts", "time"])
+            shape = rng.choice(["num", "z", "offset", "small", "str_num"])
+            value = {"num": at, "z": iso.strftime("%Y-%m-%dT%H:%M:%SZ"), "offset": iso.astimezone(__import__("datetime").timezone(__import__("datetime").timedelta(hours=-5))).isoformat(), "small": 12345.0, "str_num": str(int(at))}[shape]
+            base.pop("request_time", None)
+            emit({"op": "remote_arrive", "requests": [dict(base, state="waiting", pending_reason="rotation_full", **{field: value})]})
         elif pick == "wl_stale":
             emit({"op": rng.choice(["waitlist_add", "waitlist_remove", "waitlist_restore"]), "request_id": rng.choice([999999, 5001])})
         elif pick == "wl_reuse" and arrived:

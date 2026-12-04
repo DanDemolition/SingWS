@@ -44,6 +44,22 @@ NOTES = {
 }
 
 
+# --- 2026-12-03: notes keyed by code text ("S:<first 70 chars of the line>|old->new") because line numbers go stale as the crate grows
+NOTES.update({
+    "S:let mut f = [false; 7];|false->true": "equivalent: all seven slots are assigned from the request's flags before the array is read; a missing flag returns an error instead",
+    "S:let mut f = [false; 7];|7->8": "equivalent: the array holds the seven flags; an eighth slot is never read",
+    "S:Value::Null => false,|false->true": "GAP: `truthy` reads settings flags; the corpus's settings are always JSON booleans, never null, numbers, text, lists or objects",
+    "S:Value::Number(n) => n.as_f64().map(|x| x != 0.0).unwrap_or(true),|!=->==": "GAP: `truthy` on a number (see Null above)",
+    "S:Value::String(s) => !s.is_empty(),|!->": "GAP: `truthy` on text (see Null above)",
+    "S:Value::Array(a) => !a.is_empty(),|!->": "GAP: `truthy` on a list (see Null above)",
+    "S:Value::Object(o) => !o.is_empty(),|!->": "GAP: `truthy` on an object (see Null above)",
+    "S:bg_playing: false,|false->true": "GAP: the machine's start-up value; the corpus's first event always carries the music state in its snapshot before any rule reads it",
+    "S:let starts = self.snap[\"bg\"][if allow { \"starts_allow\" } else { \"start|false->true": "GAP: default of a snapshot field the harness always supplies (starts_allow / starts_normal)",
+    "S:self.apply_audio_end_floor(audio_path, rec_dur, tail, \"library-cache\",|false->true": "equivalent: runs_to_end is read only when trailing <= 0, and this path has tail >= 0.3",
+    "S:self.apply_audio_end_floor(audio_path, true_dur, c, \"cache\", false);|false->true": "equivalent: runs_to_end is read only when trailing <= 0, and this path has a cached end c > 0",
+})
+
+
 def classify(snippet, old, new):
     s = snippet
     if ".max(0)" in s and old == "0":

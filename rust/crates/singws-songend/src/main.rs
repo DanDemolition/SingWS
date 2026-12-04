@@ -22,7 +22,25 @@ fn run_lines() {
     }
 }
 
+/// `singws-songend --ask`: one rule question per stdin line ({"op":...}), one `answer_json` line out; the same function the app's FFI calls.
+/// tools/mutate_songend.py uses it to check the rule answers the replay machine never reaches.
+fn run_ask() {
+    use std::io::BufRead;
+    let stdin = std::io::stdin();
+    for line in stdin.lock().lines() {
+        let line = line.expect("stdin line");
+        if line.trim().is_empty() {
+            continue;
+        }
+        println!("{}", singws_songend::answer_json(&line));
+    }
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--ask") {
+        run_ask();
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("--lines") {
         run_lines();
         return;

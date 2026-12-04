@@ -69,7 +69,8 @@ def generate(text):
     lines = text.split("\n")
     first = next(i for i, l in enumerate(lines) if os.environ.get("MUTATE_FROM", "pub fn event") in l)
     out = []
-    for ln in range(first, len(lines)):
+    last = next((i for i, l in enumerate(lines) if l.startswith("#[cfg(test)]")), len(lines))   # production code only: never mutate the crate's own tests
+    for ln in range(first, last):
         line = lines[ln]
         if line.strip().startswith(("//", "///")) or "fn " in line and "{" in line and "(" in line and "if " not in line and "match" not in line:
             continue
@@ -116,7 +117,9 @@ def main():
         out = par.run_python(s)
         out["_bytes"] = json.dumps(out["replay"]).encode()
         work.append((s["name"], out))
-    print(f"oracle ready: {len(work)} scenarios", flush=True)
+    import songend_rule_probes as probes_mod
+    probes = probes_mod.probes()
+    print(f"oracle ready: {len(work)} scenarios + {len(probes)} rule probes", flush=True)
     setup_workdir()
     original = SRC.read_text()
     muts = generate(original)
@@ -132,6 +135,23 @@ def main():
             return name if par.compare(name, out, json.loads(proc.stdout)["results"]) else None
         except Exception:
             return name
+    probe_input = ("\n".join(json.dumps(q) for q, _ in probes) + "\n").encode()
+
+    def probes_differ():
+        """The first probe whose answer differs from Python's formula, or None. The binary being absent or crashing counts as a difference."""
+        try:
+            proc = subprocess.run([str(binary), "--ask"], input=probe_input, capture_output=True, timeout=120)
+            if proc.returncode != 0:
+                return "rule_probe:crash"
+            answers = [json.loads(l) for l in proc.stdout.decode().splitlines()]
+            if len(answers) != len(probes):
+                return "rule_probe:count"
+            for (q, want), got in zip(probes, answers):
+                if got.get("v") != want or (isinstance(want, float) and not isinstance(got.get("v"), float)):
+                    return f"rule_probe:{q['op']}"
+        except Exception:
+            return "rule_probe:error"
+        return None
     from concurrent.futures import ThreadPoolExecutor
     pool = ThreadPoolExecutor(WORKERS)
     survivors, noncompiling, killed_n = [], [], 0
@@ -140,6 +160,7 @@ def main():
         assert base.returncode == 0, base.stderr[-500:]
         bad = [r for r in pool.map(check, work) if r]
         assert not bad, f"baseline already differs: {bad[:3]}"
+        assert probes_differ() is None, f"baseline rule probe differs: {probes_differ()}"
         lines = original.split("\n")
         for i, (ln, s, e, new, snippet) in enumerate(muts):
             if ONLY and i not in ONLY:
@@ -152,9 +173,9 @@ def main():
                 noncompiling.append(i)
                 print(f"#{i} L{ln}: does not compile", flush=True)
                 continue
-            killed = None
+            killed = probes_differ()
             # killers first: the scenario that killed the previous mutant is tried first; the rest in parallel batches
-            for off in range(0, len(work), WORKERS * 4):
+            for off in (range(0, len(work), WORKERS * 4) if not killed else []):
                 batch = work[off:off + WORKERS * 4]
                 hit = [r for r in pool.map(check, batch) if r]
                 if hit:
@@ -167,7 +188,7 @@ def main():
                 print(f"#{i} L{ln} {lines[ln-1][s:e]!r}->{new!r}: killed by {killed}", flush=True)
             else:
                 key = f"L{ln}:{lines[ln-1][s:e]}->{new}"
-                note = NOTES.get(key) or classify(snippet, lines[ln-1][s:e], new)
+                note = NOTES.get(key) or NOTES.get(f"S:{snippet[:70]}|{lines[ln-1][s:e]}->{new}") or classify(snippet, lines[ln-1][s:e], new)
                 print(f"#{i} L{ln} {lines[ln-1][s:e]!r}->{new!r}: SURVIVED {note or '(UNDOCUMENTED)'}   [{snippet}]", flush=True)
                 survivors.append((i, key, note, snippet))
     finally:

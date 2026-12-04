@@ -177,6 +177,32 @@ class SongEndDrive(unittest.TestCase):
             self.assertTrue(drive.decide_tail_cleared(True, 103.0, 100.0, 2.5, None, -38.0))
             self.assertTrue(drive.decide_visual_end_reached(True, 100.0, 0.9, 101.0))
 
+    def test_silence_rules_fall_back_to_python_and_log_a_difference(self):
+        lines = []
+        with mock.patch.object(drive, "_ask", return_value=(9.0, True)):
+            self.assertEqual(drive.decide_silence_accum(1.5, 1.0, 0.5, None, -38.0, log=lines.append), 1.5)
+            self.assertEqual(drive.decide_confident_threshold(0.7, 2.5, 5.0, 91.0, 90.0, 6.0, 0.7, log=lines.append), 0.7)
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(all("disagreement=1" in l for l in lines))
+        with mock.patch.object(drive, "_ask", return_value=(None, False)):
+            self.assertEqual(drive.decide_silence_accum(1.5, 1.0, 0.5, None, -38.0), 1.5)
+        with mock.patch.object(drive, "_ask", side_effect=RuntimeError("boom")):
+            self.assertEqual(drive.decide_confident_threshold(2.5, 2.5, 6.5, 91.0, 90.0, 6.0, 0.7), 2.5)
+
+    @unittest.skipIf(drive._library() is None, "libsingws_dsp_ffi without singws_songend_json is not built here")
+    def test_silence_rules_match_the_python_branch_in_real_rust(self):
+        import random
+        rng = random.Random(7)
+        for _ in range(400):
+            accum, dt, thr = rng.uniform(0, 4), rng.choice([0.5, 0.25, 1.0, rng.uniform(0, 1)]), rng.choice([-38.0, -30.0, -45.5])
+            db = rng.choice([None, thr, thr + 0.1, thr - 5, 0.0, -90.0])
+            py = accum + dt if (db is None or db <= thr) else 0.0
+            self.assertEqual(drive.decide_silence_accum(py, accum, dt, db, thr), py)
+            threshold, remain, elapsed, vend = rng.uniform(0.1, 4), rng.uniform(0, 12), rng.uniform(50, 120), rng.uniform(50, 120)
+            cr, cm = rng.choice([6.0, 3.0]), rng.choice([0.7, 0.1, 1.5])
+            py2 = min(threshold, max(0.3, cm)) if (remain <= cr and elapsed >= vend) else threshold
+            self.assertEqual(drive.decide_confident_threshold(py2, threshold, remain, elapsed, vend, cr, cm), py2)
+
     @unittest.skipIf(drive._library() is None, "libsingws_dsp_ffi without singws_songend_json is not built here")
     def test_the_real_detectors_match_rust_tick_by_tick_over_random_sequences(self):
         import random
@@ -225,7 +251,7 @@ class SongEndDrive(unittest.TestCase):
         src = (Path(__file__).parent / "0.2.18.1.py").read_text()
         self.assertIn('"songend_drive_steps": True', src)
         for call in ("songend_drive.decide_eos_step(", "songend_drive.decide_stall_step(", "songend_drive.decide_overlap_window(", "songend_drive.decide_tail_cleared(",
-                     "songend_drive.decide_visual_end_reached("):
+                     "songend_drive.decide_visual_end_reached(", "songend_drive.decide_silence_accum(", "songend_drive.decide_confident_threshold("):
             self.assertIn(call, src)
         self.assertIn("if self._eos_step(near_end, audio_is_live):", src)
         self.assertIn("if self._stall_step(pos, near_end, audio_is_live):", src)

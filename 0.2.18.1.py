@@ -44087,10 +44087,18 @@ class KaraokeApp(QWidget):
 
         # Past the scanned audio end. With a meter, confirm it really is quiet;
         # without one, time past the verified endpoint IS the silence.
+        _accum_before = float(self._end_silence_accum_s)
         if meterless or db <= float(self._end_silence_db_threshold):
             self._end_silence_accum_s += dt
         else:
             self._end_silence_accum_s = 0.0
+        if bool(self.settings.get("songend_drive_steps", False)):
+            try:
+                import songend_drive
+                self._end_silence_accum_s = songend_drive.decide_silence_accum(self._end_silence_accum_s, _accum_before, dt, None if meterless else db,
+                                                                               float(self._end_silence_db_threshold), log=_diag_rate_limited_songend)
+            except Exception:
+                pass
 
         cdg_stale_for = 0.0
         rem_sectors = None
@@ -44120,11 +44128,21 @@ class KaraokeApp(QWidget):
         confident_end = remain <= float(
             getattr(self, "_end_silence_confident_remain_s", 6.0)
         ) and elapsed >= float(visual_end)
+        _threshold_before = threshold_s
         if confident_end:
             threshold_s = min(
                 threshold_s,
                 max(0.3, float(getattr(self, "_end_silence_confident_min_s", 0.7))),
             )
+        if bool(self.settings.get("songend_drive_steps", False)):
+            try:
+                import songend_drive
+                threshold_s = songend_drive.decide_confident_threshold(
+                    threshold_s, _threshold_before, remain, elapsed, float(visual_end),
+                    float(getattr(self, "_end_silence_confident_remain_s", 6.0)), float(getattr(self, "_end_silence_confident_min_s", 0.7)),
+                    log=_diag_rate_limited_songend)
+            except Exception:
+                pass
 
         if (now - float(getattr(self, "_end_silence_debug_ts", 0.0) or 0.0)) >= 30.0:
             self._end_silence_debug_ts = now

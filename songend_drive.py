@@ -170,6 +170,35 @@ def decide_tail_cleared(python_value, elapsed, audio_end, threshold_s, db, db_th
                         "db": None if db is None else float(db), "db_threshold": float(db_threshold)}, log)
 
 
+def _decide_float(op: str, python_value: float, request: dict, log=None) -> float:
+    """One numeric rule: Rust's answer when it equals Python's, Python's otherwise (the difference is logged). Never raises."""
+    try:
+        rust, ok = _ask(dict(request, op=op))
+    except Exception as exc:
+        if log:
+            log(f"[{TAG}] decision={op} fallback=python error={exc!r}")
+        return python_value
+    if not ok or isinstance(rust, bool) or not isinstance(rust, (int, float)):
+        return python_value
+    if float(rust) != float(python_value):
+        if log:
+            log(f"[{TAG}] decision={op} python={python_value} rust={rust} selected={python_value} owner=python-fallback disagreement=1")
+        return python_value
+    return float(rust)
+
+
+def decide_silence_accum(python_value, accum, dt, db, db_threshold, log=None) -> float:
+    """The seconds of confirmed silence after the visual end (`_maybe_trim_end_silence`, the legacy dwell). `db` None = no meter."""
+    return _decide_float("silence_accum", python_value, {"accum": float(accum), "dt": float(dt), "db": None if db is None else float(db),
+                         "db_threshold": float(db_threshold)}, log)
+
+
+def decide_confident_threshold(python_value, threshold, remain, elapsed, visual_end, confident_remain_s, confident_min_s, log=None) -> float:
+    """The silence needed before the song ends, shortened once the track is demonstrably over (`_maybe_trim_end_silence`)."""
+    return _decide_float("confident_threshold", python_value, {"threshold": float(threshold), "remain": float(remain), "elapsed": float(elapsed),
+                         "visual_end": float(visual_end), "confident_remain_s": float(confident_remain_s), "confident_min_s": float(confident_min_s)}, log)
+
+
 def decide_visual_end_reached(python_value, visual_end, confidence, elapsed, log=None) -> bool:
     """Has the song reached a trusted visual end (`_maybe_trim_end_silence`)?"""
     return _decide_bool("visual_end_reached", python_value, {"visual_end": None if visual_end is None else float(visual_end), "confidence": float(confidence), "elapsed": float(elapsed)}, log)

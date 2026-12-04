@@ -167,6 +167,26 @@ pub fn tail_cleared(elapsed: f64, audio_end: f64, threshold_s: f64, db: Option<f
     !(elapsed < audio_end + threshold_s) && !db.is_some_and(|d| d > db_threshold)
 }
 
+/// `_maybe_trim_end_silence`, the legacy dwell: the seconds of confirmed silence after the visual end. With a meter the count grows only while it
+/// reads at or below the threshold and restarts at zero otherwise; with no meter (`db` None) time past the verified end IS the silence.
+pub fn silence_accum(accum: f64, dt: f64, db: Option<f64>, db_threshold: f64) -> f64 {
+    if db.map_or(true, |d| d <= db_threshold) {
+        accum + dt
+    } else {
+        0.0
+    }
+}
+
+/// `_maybe_trim_end_silence`: once the track is demonstrably over (the last `confident_remain_s` seconds, at or past the visual end) the
+/// silence the song must show before it ends shrinks to `max(0.3, confident_min_s)` (never raised above `threshold`).
+pub fn confident_threshold(threshold: f64, remain: f64, elapsed: f64, visual_end: f64, confident_remain_s: f64, confident_min_s: f64) -> f64 {
+    if remain <= confident_remain_s && elapsed >= visual_end {
+        threshold.min(0.3_f64.max(confident_min_s))
+    } else {
+        threshold
+    }
+}
+
 /// `_maybe_trim_end_silence`, the visual gate: a trusted visual end (at least `VISUAL_CONFIDENCE_MIN` sure) that the song has reached.
 pub fn visual_end_reached(visual_end: Option<f64>, confidence: f64, elapsed: f64) -> bool {
     match visual_end {
@@ -294,6 +314,28 @@ pub fn answer_json(request: &str) -> String {
                 },
             };
             json!({"v": tail_cleared(elapsed, audio_end, threshold_s, db, db_threshold)}).to_string()
+        }
+        Some("silence_accum") => {
+            let num = |k: &str| req.get(k).and_then(Value::as_f64);
+            let (Some(accum), Some(dt), Some(db_threshold)) = (num("accum"), num("dt"), num("db_threshold")) else {
+                return json!({"err": "missing field"}).to_string();
+            };
+            let db = match req.get("db") {
+                Some(Value::Null) | None => None,
+                Some(v) => match v.as_f64() {
+                    Some(d) => Some(d),
+                    None => return json!({"err": "bad db"}).to_string(),
+                },
+            };
+            json!({"v": silence_accum(accum, dt, db, db_threshold)}).to_string()
+        }
+        Some("confident_threshold") => {
+            let num = |k: &str| req.get(k).and_then(Value::as_f64);
+            let (Some(threshold), Some(remain), Some(elapsed), Some(visual_end), Some(cr), Some(cm)) =
+                (num("threshold"), num("remain"), num("elapsed"), num("visual_end"), num("confident_remain_s"), num("confident_min_s")) else {
+                return json!({"err": "missing field"}).to_string();
+            };
+            json!({"v": confident_threshold(threshold, remain, elapsed, visual_end, cr, cm)}).to_string()
         }
         Some("visual_end_reached") => {
             let (Some(confidence), Some(elapsed)) = (req.get("confidence").and_then(Value::as_f64), req.get("elapsed").and_then(Value::as_f64)) else {
@@ -1045,11 +1087,7 @@ impl Machine {
             self.accum = 0.0;
             return false;
         }
-        if meterless || db.unwrap() <= DB_THRESHOLD {
-            self.accum += dt;
-        } else {
-            self.accum = 0.0;
-        }
+        self.accum = silence_accum(self.accum, dt, if meterless { None } else { db }, DB_THRESHOLD);
         let mut cdg_stale_for = 0.0_f64;
         let mut rem_sectors: Option<f64> = None;
         let mut cdg_done = false;
@@ -1068,9 +1106,7 @@ impl Machine {
             }
         }
         let confident_end = remain <= CONFIDENT_REMAIN_S && elapsed >= vend;
-        if confident_end {
-            threshold = threshold.min(0.3_f64.max(CONFIDENT_MIN_S));
-        }
+        threshold = confident_threshold(threshold, remain, elapsed, vend, CONFIDENT_REMAIN_S, CONFIDENT_MIN_S);
         if (now - self.debug_ts) >= 30.0 {
             self.debug_ts = now;
             self.log(format!(
@@ -1524,6 +1560,13 @@ mod prestart_tests {
         assert!(!overlap_window(0.0, true, 100.0, 99.0));
         assert!(!overlap_window(2.0, false, 100.0, 99.0));
         // the tail: past the hold, and the meter (when there is one) quiet; the boundaries are inclusive on the "cleared" side
+        assert_eq!(silence_accum(1.0, 0.5, None, -38.0), 1.5);
+        assert_eq!(silence_accum(1.0, 0.5, Some(-38.0), -38.0), 1.5);
+        assert_eq!(silence_accum(1.0, 0.5, Some(-37.9), -38.0), 0.0);
+        assert_eq!(confident_threshold(2.5, 6.0, 90.0, 90.0, 6.0, 0.7), 0.7);
+        assert_eq!(confident_threshold(2.5, 6.1, 90.0, 90.0, 6.0, 0.7), 2.5);
+        assert_eq!(confident_threshold(2.5, 5.0, 89.9, 90.0, 6.0, 0.7), 2.5);
+        assert_eq!(confident_threshold(0.4, 5.0, 91.0, 90.0, 6.0, 0.1), 0.3);
         assert!(tail_cleared(102.5, 100.0, 2.5, None, -38.0));
         assert!(!tail_cleared(102.4, 100.0, 2.5, None, -38.0));
         assert!(tail_cleared(103.0, 100.0, 2.5, Some(-38.0), -38.0));
