@@ -30862,6 +30862,18 @@ class KaraokeApp(QWidget):
             and bool(self.settings.get("bg_enabled", True))
             and bool(self.settings.get("bg_autoplay_on_idle", True))
         )
+        if _songend_steps_enabled(self):
+            try:
+                import songend_drive
+                _bgm = getattr(self, "bg_music", None)
+                songend_drive.decide_can_overlap(
+                    bool(can_overlap), self._karaoke_bgm_crossfade_enabled(), early_auto_advance, end_silence_triggered, bool(early_end_reason),
+                    _bgm is not None, bool(getattr(_bgm, "playlist", None)), bool(getattr(_bgm, "is_playing", False)),
+                    bool(self.settings.get("bg_enabled", True)), bool(self.settings.get("bg_autoplay_on_idle", True)),
+                    log=_diag_rate_limited_songend,
+                )
+            except Exception:
+                pass
         if can_overlap:
             try:
                 self._bg_resume_reason = "karaoke_end_overlap"
@@ -30895,6 +30907,17 @@ class KaraokeApp(QWidget):
     def _auto_play_next_if_generation(self, ended_generation: int, *, reason: str) -> bool:
         """Run an end timer only if no newer manual playback command won."""
         current_generation = int(getattr(self, "_confirmed_singer_start_generation", 0) or 0)
+        if _songend_steps_enabled(self):
+            try:
+                import songend_drive
+                _active = getattr(self, "_pending_play_start_token", None) is not None or bool(getattr(self, "_next_in_progress", False))
+                songend_drive.decide_auto_advance(
+                    "stale" if current_generation != int(ended_generation) else ("yielded" if _active else "play"),
+                    ended_generation, current_generation, getattr(self, "_pending_play_start_token", None) is not None,
+                    bool(getattr(self, "_next_in_progress", False)), log=_diag_rate_limited_songend,
+                )
+            except Exception:
+                pass
         if current_generation != int(ended_generation):
             _diag(
                 f"[PLAY-COMMAND] stale auto-advance ignored reason={reason} "

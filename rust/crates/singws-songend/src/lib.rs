@@ -191,6 +191,22 @@ pub fn resume_plan(has_bg: bool, has_playlist: bool, raw_playing: bool, effectiv
     }
 }
 
+/// `_handle_media_end_safe`: may the background music fade in UNDER the end of the song (a true overlap) instead of after the teardown?
+pub fn can_overlap(crossfade: bool, early_auto: bool, end_silence: bool, early_reason: bool, has_bg: bool, has_playlist: bool, bg_playing: bool, bg_enabled: bool, bg_autoplay: bool) -> bool {
+    crossfade && !early_auto && !end_silence && !early_reason && has_bg && has_playlist && !bg_playing && bg_enabled && bg_autoplay
+}
+
+/// `_auto_play_next_if_generation`: "play", or why not ("stale" when a newer song start won, "yielded" while another play command is active).
+pub fn auto_advance(ended: i64, current: i64, pending_token: bool, next_in_progress: bool) -> &'static str {
+    if current != ended {
+        "stale"
+    } else if pending_token || next_in_progress {
+        "yielded"
+    } else {
+        "play"
+    }
+}
+
 pub fn confident_threshold(threshold: f64, remain: f64, elapsed: f64, visual_end: f64, confident_remain_s: f64, confident_min_s: f64) -> f64 {
     if remain <= confident_remain_s && elapsed >= visual_end {
         threshold.min(0.3_f64.max(confident_min_s))
@@ -347,6 +363,22 @@ pub fn answer_json(request: &str) -> String {
                 return json!({"err": "missing field"}).to_string();
             };
             json!({"v": resume_plan(a, p, r, e, z)}).to_string()
+        }
+        Some("can_overlap") => {
+            let b = |k: &str| req.get(k).and_then(Value::as_bool);
+            let (Some(a), Some(c), Some(d), Some(e), Some(f), Some(g), Some(h), Some(i), Some(j)) =
+                (b("crossfade"), b("early_auto"), b("end_silence"), b("early_reason"), b("has_bg"), b("has_playlist"), b("bg_playing"), b("bg_enabled"), b("bg_autoplay")) else {
+                return json!({"err": "missing field"}).to_string();
+            };
+            json!({"v": can_overlap(a, c, d, e, f, g, h, i, j)}).to_string()
+        }
+        Some("auto_advance") => {
+            let n = |k: &str| req.get(k).and_then(Value::as_i64);
+            let b = |k: &str| req.get(k).and_then(Value::as_bool);
+            let (Some(ended), Some(current), Some(p), Some(q)) = (n("ended"), n("current"), b("pending_token"), b("next_in_progress")) else {
+                return json!({"err": "missing field"}).to_string();
+            };
+            json!({"v": auto_advance(ended, current, p, q)}).to_string()
         }
         Some("confident_threshold") => {
             let num = |k: &str| req.get(k).and_then(Value::as_f64);
@@ -1221,14 +1253,7 @@ impl Machine {
         if !early_reason.is_empty() {
             self.log(format!("[END] early-end handoff reason={} auto_advance={}", early_reason, pyb(early_auto)));
         }
-        let mut can_overlap = self.crossfade_enabled()
-            && !early_auto
-            && !est
-            && early_reason.is_empty()
-            && self.bg_has_playlist()
-            && !self.bg_playing
-            && self.bg_enabled_setting()
-            && self.bg_autoplay_setting();
+        let mut can_overlap = can_overlap(self.crossfade_enabled(), early_auto, est, !early_reason.is_empty(), true, self.bg_has_playlist(), self.bg_playing, self.bg_enabled_setting(), self.bg_autoplay_setting());
         if can_overlap {
             self.resume_reason = "karaoke_end_overlap".into();
             self.log("Karaoke track ended, starting BG overlap fade...".into());
@@ -1250,13 +1275,16 @@ impl Machine {
 
     fn auto_play_next(&mut self, ended: i64, reason: &str) -> bool {
         let current = self.snap["gen_current"].as_i64().unwrap_or(0);
-        if current != ended {
-            self.log(format!("[PLAY-COMMAND] stale auto-advance ignored reason={} ended_generation={} current_generation={}", reason, ended, current));
-            return false;
-        }
-        if self.snap["pending_token"].as_bool().unwrap_or(false) || self.snap["next_in_progress"].as_bool().unwrap_or(false) {
-            self.log(format!("[PLAY-COMMAND] auto-advance yielded to active command reason={}", reason));
-            return false;
+        match auto_advance(ended, current, self.snap["pending_token"].as_bool().unwrap_or(false), self.snap["next_in_progress"].as_bool().unwrap_or(false)) {
+            "stale" => {
+                self.log(format!("[PLAY-COMMAND] stale auto-advance ignored reason={} ended_generation={} current_generation={}", reason, ended, current));
+                return false;
+            }
+            "yielded" => {
+                self.log(format!("[PLAY-COMMAND] auto-advance yielded to active command reason={}", reason));
+                return false;
+            }
+            _ => {}
         }
         self.cmd("host:play_next_file", vec![]);
         true
@@ -1462,6 +1490,16 @@ impl Machine {
 #[cfg(test)]
 mod prestart_tests {
     use super::*;
+
+    #[test]
+    fn overlap_and_auto_advance_rules() {
+        assert!(can_overlap(true, false, false, false, true, true, false, true, true));
+        assert!(!can_overlap(true, false, false, false, true, true, true, true, true));
+        assert!(!can_overlap(true, true, false, false, true, true, false, true, true));
+        assert_eq!(auto_advance(3, 4, false, false), "stale");
+        assert_eq!(auto_advance(3, 3, true, false), "yielded");
+        assert_eq!(auto_advance(3, 3, false, false), "play");
+    }
 
     #[test]
     fn resume_plan_rules() {

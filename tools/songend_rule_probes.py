@@ -43,4 +43,11 @@ def probes():
         exp = ({"action": "schedule", "reset_stale": rp, "delay_ms": 60 if es else 120} if (hb and hp and not ep)
                else {"action": "verify" if (hb and hp) else "blocked", "reset_stale": False, "delay_ms": 0})
         out.append((dict(op="resume_plan", has_bg=hb, has_playlist=hp, raw_playing=rp, effective_playing=ep, end_silence=es), exp))
+    for fl in itertools.product([False, True], repeat=9):
+        names = ("crossfade", "early_auto", "end_silence", "early_reason", "has_bg", "has_playlist", "bg_playing", "bg_enabled", "bg_autoplay")
+        d = dict(zip(names, fl))
+        out.append((dict(op="can_overlap", **d), bool(d["crossfade"] and not d["early_auto"] and not d["end_silence"] and not d["early_reason"] and d["has_bg"] and d["has_playlist"]
+                                                      and not d["bg_playing"] and d["bg_enabled"] and d["bg_autoplay"])))
+    for ended, current, pt, nip in itertools.product([3, 4], [3, 4], [False, True], [False, True]):
+        out.append((dict(op="auto_advance", ended=ended, current=current, pending_token=pt, next_in_progress=nip), "stale" if current != ended else ("yielded" if (pt or nip) else "play")))
     return out

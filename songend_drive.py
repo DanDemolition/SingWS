@@ -236,3 +236,26 @@ def decide_resume_plan(python_plan: dict, has_bg, has_playlist, raw_playing, eff
     """After a karaoke song's teardown: start the background music (after what delay, with a stale-flag reset or not), arm the verifier, or stay blocked."""
     return _decide_step("resume_plan", python_plan, {"has_bg": bool(has_bg), "has_playlist": bool(has_playlist), "raw_playing": bool(raw_playing),
                         "effective_playing": bool(effective_playing), "end_silence": bool(end_silence)}, log)
+
+
+def decide_can_overlap(python_value, crossfade, early_auto, end_silence, early_reason, has_bg, has_playlist, bg_playing, bg_enabled, bg_autoplay, log=None) -> bool:
+    """End of a karaoke song: may the background music fade in under the end (a true overlap) instead of after the teardown?"""
+    return _decide_bool("can_overlap", python_value, {"crossfade": bool(crossfade), "early_auto": bool(early_auto), "end_silence": bool(end_silence), "early_reason": bool(early_reason),
+                        "has_bg": bool(has_bg), "has_playlist": bool(has_playlist), "bg_playing": bool(bg_playing), "bg_enabled": bool(bg_enabled), "bg_autoplay": bool(bg_autoplay)}, log)
+
+
+def decide_auto_advance(python_value: str, ended, current, pending_token, next_in_progress, log=None) -> str:
+    """The early-end auto-advance timer: "play", "stale" (a newer song start won) or "yielded" (another play command is active)."""
+    try:
+        rust, ok = _ask({"op": "auto_advance", "ended": int(ended), "current": int(current), "pending_token": bool(pending_token), "next_in_progress": bool(next_in_progress)})
+    except Exception as exc:
+        if log:
+            log(f"[{TAG}] decision=auto_advance fallback=python error={exc!r}")
+        return python_value
+    if not ok or not isinstance(rust, str):
+        return python_value
+    if rust != python_value:
+        if log:
+            log(f"[{TAG}] decision=auto_advance python={python_value} rust={rust} selected={python_value} owner=python-fallback disagreement=1")
+        return python_value
+    return rust
