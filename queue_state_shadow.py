@@ -65,9 +65,9 @@ _UNSUPPORTED_STATES = {"waiting", "failed", "failed_needs_review"}
 
 
 def waitlist_enabled(settings) -> bool:
-    """Opt-in (``queue_state_shadow_waitlist``, default OFF): also check reconciles while the waitlist is on or holds rows. The model covers the waitlist since Stage B
-    step 2, but this has only been proven offline against the replay, so it stays opt-in until a show's log shows it agreeing."""
-    return bool((settings or {}).get("queue_state_shadow_waitlist", False))
+    """Setting ``queue_state_shadow_waitlist`` (default ON since 2026-12-08): also check reconciles while the waitlist is on or holds rows. The model covers the waitlist since Stage B
+    step 2, but this has only been proven offline against the replay, so a show's log is what proves it agrees: look for MISMATCH lines."""
+    return bool((settings or {}).get("queue_state_shadow_waitlist", True))
 
 
 def enabled(settings) -> bool:
@@ -228,6 +228,10 @@ def snapshot_state(app) -> dict:
         state["waitlist"] = _rows(d.get("_waiting_for_add_requests"))
         state["removed_tonight"] = _rows(d.get("_waiting_for_add_removed_tonight"))
         state["attention"] = _rows(d.get("_remote_attention_requests"))
+        try:
+            state["unmatched"] = sorted(int(x) for x in (d.get("_unmatched_remote_request_ids") or ()))
+        except (TypeError, ValueError):
+            raise Unsnapshottable("odd unmatched ids")
     return state
 
 
@@ -437,7 +441,7 @@ def _say(log, text):
 def run_helper(helper: Path, pre: dict, rows: list, now: float) -> dict:
     load = {"op": "load", "settings": pre["settings"], "queue": pre["queue"], "tombstones": pre["tombstones"], "removed": pre["removed"], "handled": pre["handled"],
             "queue_revision": pre["queue_revision"], "pending_order_syncs": pre["pending_order_syncs"], "terminal_titles": pre["terminal_titles"], "aliases": pre.get("aliases", {})}
-    for extra in ("waitlist", "removed_tonight", "attention"):
+    for extra in ("waitlist", "removed_tonight", "attention", "unmatched"):
         if extra in pre:
             load[extra] = pre[extra]
     arrive = {"op": "remote_arrive", "requests": rows, "now": now}

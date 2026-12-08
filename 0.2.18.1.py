@@ -4385,6 +4385,14 @@ def _migrate_rust_evidence_defaults(settings) -> bool:
             settings[key] = True
         settings["songend_gates_default_on_migrated"] = True
         changed = True
+    # One time (2026-12-08, operator: "turn everything on by default so we can make sure it all works"): the queue-state shadow now also checks reconciles while the waitlist
+    # is on, and the queue-state driver ACTS (removes a request the host deleted that the queue still holds; nothing else) instead of only logging. A saved "off" is never changed.
+    if not bool(settings.get("queue_state_all_on_migrated", False)):
+        settings["queue_state_shadow_waitlist"] = True
+        if str(settings.get("queue_state_driver", "dry_run") or "dry_run").strip().lower() == "dry_run":
+            settings["queue_state_driver"] = "apply"
+        settings["queue_state_all_on_migrated"] = True
+        changed = True
     return changed
 
 
@@ -4509,7 +4517,9 @@ DEFAULTS = {
     # the rows the server sent, and [QUEUE-STATE-SHADOW] logs ONLY a structural difference from the queue the app actually ended up with (no names or titles). Python's queue is
     # always the one used; reconciles the Rust model does not cover (waitlist, duets, KaraFun, async intake, lock) are not checked.
     "queue_state_shadow": True,
-    "queue_state_driver": "dry_run",   # off | dry_run | apply: with the shadow on, act on requests the host removed that the app's queue still holds (queue_state_shadow.py)
+    "queue_state_shadow_waitlist": True,   # also check reconciles while the waitlist is on (on by default 2026-12-08; queue_state_shadow.py)
+    "queue_state_all_on_migrated": False,
+    "queue_state_driver": "apply",   # off | dry_run | apply: with the shadow on, act on requests the host removed that the app's queue still holds (queue_state_shadow.py)
     # Stage E shadow: after the update check decides whether an update is available, a separate low-priority process (a Rust helper) is given the same manifest/release,
     # version and machine and [UPDATE-SHADOW] logs ONLY a different answer. The app's own decision is always the one used; the helper has no network or file code.
     "update_shadow": True,
