@@ -62,7 +62,8 @@ class RustEvidenceDefaultsTests(unittest.TestCase):
         saved = {k: False for k in self.mod._RUST_EVIDENCE_FLAGS}
         saved.update({"shell_commands": "off", "rust_evidence_defaults_migrated": True, "waitlist_snapshot_default_on_migrated": True,
                       "karafun_web_engine_rust_default_migrated": True,
-                      "shell_commands_apply_default_migrated": True, "songend_gates_default_on_migrated": True})
+                      "shell_commands_apply_default_migrated": True, "songend_gates_default_on_migrated": True,
+                      "queue_state_all_on_migrated": True})
         before = dict(saved)
         self.assertFalse(self.mod._migrate_rust_evidence_defaults(saved))
         self.assertEqual(saved, before)
@@ -121,5 +122,20 @@ class RustEvidenceDefaultsTests(unittest.TestCase):
         self.assertIn("_migrate_rust_evidence_defaults(loaded)", src)
 
 
+    def test_the_queue_state_migration_turns_on_the_waitlist_shadow_and_the_driver_once(self):
+        saved = {"queue_state_driver": "dry_run"}
+        self.mod._migrate_rust_evidence_defaults(saved)
+        self.assertIs(saved["queue_state_shadow_waitlist"], True)
+        self.assertEqual(saved["queue_state_driver"], "apply")
+        saved.update({"queue_state_driver": "dry_run", "queue_state_shadow_waitlist": False})   # chosen again afterwards: kept
+        self.mod._migrate_rust_evidence_defaults(saved)
+        self.assertEqual(saved["queue_state_driver"], "dry_run")
+        self.assertIs(saved["queue_state_shadow_waitlist"], False)
+        off = {"queue_state_driver": "off"}
+        self.mod._migrate_rust_evidence_defaults(off)
+        self.assertEqual(off["queue_state_driver"], "off")      # an explicit off is never changed
+
+
 if __name__ == "__main__":
     unittest.main()
+
