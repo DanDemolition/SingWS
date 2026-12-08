@@ -43,6 +43,12 @@ struct Settings {
     defer: bool,
     /// `waitlist_stale_hours` (`_waiting_for_add_stale_cutoff_seconds`): 0/absent = 24, clamped to 1..168.
     stale_hours: f64,
+    /// Test-library stand-in: (artist, title) pairs (lower case) the library cannot match (the real match is a disk lookup).
+    library_missing: BTreeSet<(String, String)>,
+}
+
+fn library_pairs(v: Option<&Value>) -> BTreeSet<(String, String)> {
+    v.and_then(Value::as_array).map(|a| a.iter().filter_map(|p| { let p = p.as_array()?; Some((pystr(p.first()?).trim().to_lowercase(), pystr(p.get(1)?).trim().to_lowercase())) }).collect()).unwrap_or_default()
 }
 
 impl Settings {
@@ -55,6 +61,7 @@ impl Settings {
             locked: cfg.get("rotation_locked").map(truthy).unwrap_or(false),
             defer: cfg.get("defer").map(truthy).unwrap_or(false),
             stale_hours: cfg.get("waitlist_stale_hours").and_then(|v| to_f64(Some(v))).filter(|h| *h != 0.0).unwrap_or(24.0),
+            library_missing: library_pairs(cfg.get("library_missing")),
         }
     }
     fn stale_cutoff_secs(&self) -> f64 {
@@ -189,6 +196,8 @@ pub struct State {
     /// `_singer_rename_aliases`: retired name key -> surviving name (memory only).
     aliases: BTreeMap<String, String>,
     deferred: Vec<Deferred>,
+    /// `_unmatched_request_sigs`: (singer, artist, title) lower-cased, remembered after a library miss so the same request is not retried.
+    failed_sigs: BTreeSet<(String, String, String)>,
     /// `karaoke_playing`: the one playback fact the deferral rule reads (an input of the model; nothing is played).
     playing: bool,
     queue_rev: i64,
@@ -623,6 +632,7 @@ impl State {
             terminal_titles: BTreeMap::new(),
             aliases: BTreeMap::new(),
             deferred: Vec::new(),
+            failed_sigs: BTreeSet::new(),
             playing: false,
             queue_rev: 0,
             pending: BTreeMap::new(),
@@ -1117,9 +1127,20 @@ impl State {
         entry.order = Some(add_request_order(req, entry.rid));
         entry.sid = ["singer_id", "singer_uid"].iter().filter_map(|k| req.get(*k)).find(|v| !matches!(v, Value::Null) && !matches!(v, Value::String(t) if t.is_empty())).map(pystr).unwrap_or_default();
         entry.session = py_int0(req.get("singer_session_id")).max(0); // only a positive session is stored on the entry
+        let low = |k: &str| row_str(req, k).trim().to_lowercase();
+        let sig = (singer.trim().to_lowercase(), low("artist"), low("title"));
+        if self.failed_sigs.contains(&sig) {
+            self.record_attention(req, "previous_auto_match_failure");
+            return false;
+        }
         let parts = req_participants(req);
         if !self.limit_ok(&parts, entry.rid) {
             return false; // _record_remote_limit_blocked_request: nothing is recorded locally
+        }
+        if self.cur.library_missing.contains(&(sig.1.clone(), sig.2.clone())) {
+            self.failed_sigs.insert(sig);
+            self.record_attention(req, "no_local_library_match");
+            return false;
         }
         self.apply_resolved(req, singer, entry, allow_defer)
     }
@@ -1197,6 +1218,9 @@ impl State {
         }
         if let Some(v) = ev.get("defer") {
             self.cur.defer = truthy(v);
+        }
+        if let Some(v) = ev.get("library_missing") {
+            self.cur.library_missing = library_pairs(Some(v));
         }
         if let Some(v) = ev.get("waitlist_stale_hours") {
             self.cur.stale_hours = to_f64(Some(v)).filter(|h| *h != 0.0).unwrap_or(24.0);

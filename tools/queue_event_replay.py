@@ -164,6 +164,8 @@ class World:
         req = dict(req or {})
         singer = str(req.get("singer") or "").strip()
         artist, title = str(req.get("artist") or "").strip(), str(req.get("title") or "").strip()
+        if (artist.lower(), title.lower()) in getattr(self, "library_missing", ()):
+            return {"_ok": False, "_failure_reason": "no_local_library_match", "request_id": req.get("request_id"), **req}
         if not singer or not title:
             return {"_ok": False, "_failure_reason": "no_local_library_match", "request_id": req.get("request_id"), **req}
         try:
@@ -242,6 +244,8 @@ class World:
             self.app.settings["use_waiting_for_add"] = bool(e["waitlist"])
         if "defer" in e:
             self.app.settings["defer_remote_adds_until_between_singers"] = bool(e["defer"])
+        if "library_missing" in e:
+            self.library_missing = {(str(a).strip().lower(), str(t).strip().lower()) for a, t in e["library_missing"]}
         return {"ok": True, "code": ""}
 
     def op_set_playing(self, e):
@@ -504,6 +508,7 @@ class PythonImpl(Implementation):
     def reset(self, config=None):
         cfg = dict(config or {})
         self.world = World(queue_mode=cfg.get("queue_mode", "rotation"), limit=cfg.get("limit_pending_max", 20), accepting=cfg.get("requests_accepting", True), waitlist=cfg.get("waitlist", False), rotation_locked=cfg.get("rotation_locked", False), defer=cfg.get("defer", False), stale_hours=cfg.get("waitlist_stale_hours"))
+        self.world.op_config({"library_missing": cfg["library_missing"]}) if "library_missing" in cfg else None
 
     def apply(self, event):
         return self.world.apply(event)
@@ -692,6 +697,11 @@ def adversarial_cases() -> dict[str, list[dict]]:
         "replacement_track_for_a_request_already_in_the_queue": [dict(cfg, waitlist=True), {"op": "remote_arrive", "requests": [_req(1001, "Ada", "Alpha")]},
                                                                  {"op": "remote_arrive", "requests": [_req(1001, "Ada", "Alpha"), dict(_waiting(1001, "Ada", "Alpha"), replacement_track={"artist": "Zed", "title": "Swap", "path": "/lib/Zed-Swap.zip"})]},
                                                                  {"op": "waitlist_add", "request_id": 1001}],
+        "library_miss_then_same_request_again": [dict(cfg, waitlist=True, library_missing=[["A", "Lost"]]), {"op": "remote_arrive", "requests": [dict(_req(1001, "Ada", "Lost"), artist="A"), _req(1002, "Bob", "Found")]},
+                                                 {"op": "remote_arrive", "requests": [dict(_req(1001, "Ada", "Lost"), artist="A"), _req(1002, "Bob", "Found")]},
+                                                 {"op": "remote_arrive", "requests": [dict(_req(1003, "Ada", "Lost"), artist="a"), dict(_req(1004, "Cy", "Lost"), artist="A")]}],
+        "library_miss_on_a_waitlist_add": [dict(cfg, waitlist=True, library_missing=[["A", "Lost"]]), {"op": "remote_arrive", "requests": [dict(_waiting(1002, "Ada", "Lost"), artist="A"), _waiting(1003, "Bob", "Fine")]},
+                                           {"op": "waitlist_add", "request_id": 1002}, {"op": "waitlist_add", "request_id": 1002}, {"op": "waitlist_add", "request_id": 1003}],
         "waitlist_add_remove_restore": [dict(cfg, waitlist=True), {"op": "remote_arrive", "requests": [_waiting(1002, "Ada", "Bravo"), _waiting(1003, "Bob", "Charlie")]},
                                         {"op": "waitlist_add", "request_id": 1002}, {"op": "remote_arrive", "requests": [_waiting(1002, "Ada", "Bravo"), _waiting(1003, "Bob", "Charlie")]},
                                         {"op": "waitlist_remove", "request_id": 1003}, {"op": "remote_arrive", "requests": [_waiting(1003, "Bob", "Charlie")]},
