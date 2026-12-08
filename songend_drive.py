@@ -230,3 +230,9 @@ def decide_stall_step(python_result: dict, last_pos, ticks, pos, paused, audio_l
     """The stalled-position detector's tick: {"last_pos": new last position, "ticks": new count, "fire": end the song now}."""
     return _decide_step("stall_step", python_result, {"last_pos": None if last_pos is None else int(last_pos), "ticks": int(ticks), "pos": int(pos), "paused": bool(paused),
                         "audio_live": bool(audio_live), "karaoke_playing": bool(playing), "near_end": bool(near_end)}, log)
+
+
+def decide_resume_plan(python_plan: dict, has_bg, has_playlist, raw_playing, effective_playing, end_silence, log=None) -> dict:
+    """After a karaoke song's teardown: start the background music (after what delay, with a stale-flag reset or not), arm the verifier, or stay blocked."""
+    return _decide_step("resume_plan", python_plan, {"has_bg": bool(has_bg), "has_playlist": bool(has_playlist), "raw_playing": bool(raw_playing),
+                        "effective_playing": bool(effective_playing), "end_silence": bool(end_silence)}, log)

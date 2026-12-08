@@ -39,4 +39,8 @@ def probes():
     for threshold, remain, elapsed, ve, cr, cm in itertools.product([2.5, 0.4], [4.0, 6.0, 6.1], [89.9, 90.0, 95.0], [90.0], [6.0], [0.7, 0.1, 1.5]):
         out.append((dict(op="confident_threshold", threshold=threshold, remain=remain, elapsed=elapsed, visual_end=ve, confident_remain_s=cr, confident_min_s=cm),
                     min(threshold, max(0.3, cm)) if (remain <= cr and elapsed >= ve) else threshold))
+    for hb, hp, rp, ep, es in itertools.product([False, True], repeat=5):
+        exp = ({"action": "schedule", "reset_stale": rp, "delay_ms": 60 if es else 120} if (hb and hp and not ep)
+               else {"action": "verify" if (hb and hp) else "blocked", "reset_stale": False, "delay_ms": 0})
+        out.append((dict(op="resume_plan", has_bg=hb, has_playlist=hp, raw_playing=rp, effective_playing=ep, end_silence=es), exp))
     return out

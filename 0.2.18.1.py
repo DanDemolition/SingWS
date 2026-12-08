@@ -31111,6 +31111,17 @@ class KaraokeApp(QWidget):
                 except Exception:
                     effective_playing = raw_playing
 
+            if _songend_steps_enabled(self):
+                try:
+                    import songend_drive
+                    _py_plan = (
+                        {"action": "schedule", "reset_stale": bool(raw_playing), "delay_ms": 60 if end_silence_triggered else 120}
+                        if (has_bg and has_playlist and not effective_playing)
+                        else {"action": "verify" if (has_bg and has_playlist) else "blocked", "reset_stale": False, "delay_ms": 0}
+                    )
+                    songend_drive.decide_resume_plan(_py_plan, has_bg, has_playlist, raw_playing, effective_playing, bool(end_silence_triggered), log=_diag_rate_limited_songend)
+                except Exception:
+                    pass
             if has_bg and has_playlist and not effective_playing:
                 # Heal stale BG state before resume when flags claim 'playing' but pipeline is not active.
                 if raw_playing:

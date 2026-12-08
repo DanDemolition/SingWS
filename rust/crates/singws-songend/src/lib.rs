@@ -179,6 +179,18 @@ pub fn silence_accum(accum: f64, dt: f64, db: Option<f64>, db_threshold: f64) ->
 
 /// `_maybe_trim_end_silence`: once the track is demonstrably over (the last `confident_remain_s` seconds, at or past the visual end) the
 /// silence the song must show before it ends shrinks to `max(0.3, confident_min_s)` (never raised above `threshold`).
+/// What `_handle_media_end_safe` does about the background music once the karaoke teardown is done (`resume_after_karaoke`): start it after a short delay
+/// (resetting stale "playing" flags first), arm the verifier when the overlap deck is already audible, or leave it blocked.
+pub fn resume_plan(has_bg: bool, has_playlist: bool, raw_playing: bool, effective_playing: bool, end_silence: bool) -> Value {
+    if has_bg && has_playlist && !effective_playing {
+        json!({"action": "schedule", "reset_stale": raw_playing, "delay_ms": if end_silence { 60 } else { 120 }})
+    } else if has_bg && has_playlist {
+        json!({"action": "verify", "reset_stale": false, "delay_ms": 0})
+    } else {
+        json!({"action": "blocked", "reset_stale": false, "delay_ms": 0})
+    }
+}
+
 pub fn confident_threshold(threshold: f64, remain: f64, elapsed: f64, visual_end: f64, confident_remain_s: f64, confident_min_s: f64) -> f64 {
     if remain <= confident_remain_s && elapsed >= visual_end {
         threshold.min(0.3_f64.max(confident_min_s))
@@ -328,6 +340,13 @@ pub fn answer_json(request: &str) -> String {
                 },
             };
             json!({"v": silence_accum(accum, dt, db, db_threshold)}).to_string()
+        }
+        Some("resume_plan") => {
+            let b = |k: &str| req.get(k).and_then(Value::as_bool);
+            let (Some(a), Some(p), Some(r), Some(e), Some(z)) = (b("has_bg"), b("has_playlist"), b("raw_playing"), b("effective_playing"), b("end_silence")) else {
+                return json!({"err": "missing field"}).to_string();
+            };
+            json!({"v": resume_plan(a, p, r, e, z)}).to_string()
         }
         Some("confident_threshold") => {
             let num = |k: &str| req.get(k).and_then(Value::as_f64);
@@ -1312,14 +1331,15 @@ impl Machine {
         let has_playlist = self.bg_has_playlist();
         let raw_playing = self.bg_playing;
         let effective = self.bg_effective();
-        if has_bg && has_playlist && !effective {
-            if raw_playing {
+        let plan = resume_plan(has_bg, has_playlist, raw_playing, effective, est);
+        if plan["action"] == "schedule" {
+            if plan["reset_stale"] == true {
                 self.log("[BG] stale is_playing detected at karaoke end; forcing BG reset".into());
                 self.cmd("bg:stop", vec![]);
                 self.bg_playing = false;
                 self.cmd("bg:preload_current_track_paused", vec![]);
             }
-            let delay = if est { 60 } else { 120 };
+            let delay = plan["delay_ms"].as_i64().unwrap_or(120);
             self.log(format!("Starting background music with {}ms delay (end_silence={})...", delay, pyb(est)));
             self.schedule_bg_resume(delay, "karaoke_end");
         } else {
@@ -1330,7 +1350,7 @@ impl Machine {
                 pyb(raw_playing),
                 pyb(effective)
             ));
-            if has_bg && has_playlist && effective {
+            if plan["action"] == "verify" {
                 self.verify_gen += 1;
                 let gen = self.verify_gen;
                 self.verify_retried = false;
@@ -1442,6 +1462,15 @@ impl Machine {
 #[cfg(test)]
 mod prestart_tests {
     use super::*;
+
+    #[test]
+    fn resume_plan_rules() {
+        assert_eq!(resume_plan(true, true, false, false, true), json!({"action": "schedule", "reset_stale": false, "delay_ms": 60}));
+        assert_eq!(resume_plan(true, true, true, false, false), json!({"action": "schedule", "reset_stale": true, "delay_ms": 120}));
+        assert_eq!(resume_plan(true, true, true, true, false)["action"], "verify");
+        assert_eq!(resume_plan(true, false, false, true, false)["action"], "blocked");
+        assert_eq!(resume_plan(false, true, false, false, false)["action"], "blocked");
+    }
 
     #[test]
     fn the_prestart_rule_and_its_json_answer() {

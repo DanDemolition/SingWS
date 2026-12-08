@@ -251,7 +251,7 @@ class SongEndDrive(unittest.TestCase):
         src = (Path(__file__).parent / "0.2.18.1.py").read_text()
         self.assertIn('"songend_drive_steps": True', src)
         for call in ("songend_drive.decide_eos_step(", "songend_drive.decide_stall_step(", "songend_drive.decide_overlap_window(", "songend_drive.decide_tail_cleared(",
-                     "songend_drive.decide_visual_end_reached(", "songend_drive.decide_silence_accum(", "songend_drive.decide_confident_threshold("):
+                     "songend_drive.decide_visual_end_reached(", "songend_drive.decide_silence_accum(", "songend_drive.decide_confident_threshold(", "songend_drive.decide_resume_plan("):
             self.assertIn(call, src)
         self.assertIn("if self._eos_step(near_end, audio_is_live):", src)
         self.assertIn("if self._stall_step(pos, near_end, audio_is_live):", src)
