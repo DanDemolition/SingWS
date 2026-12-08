@@ -372,6 +372,11 @@ class World:
         self.app._waitlist_restore_request(req)
         return {"ok": True, "code": "restored"}
 
+    def op_playback_start(self, e):
+        """The first step of play-next: a locked newcomer (or the marked singer) reaching the top ends the rotation lock."""
+        self.app._rotation_clear_lock_when_next_rotation_starts()
+        return {"ok": True, "code": f"lock={int(bool(self.app.settings.get('rotation_locked', False)))}"}
+
     def op_rotation_lock(self, e):
         """The host's Lock/Unlock button (toggle_rotation_lock_button): locks only while the marked singer is not already next."""
         self.app.toggle_rotation_lock_button()
@@ -732,6 +737,12 @@ def adversarial_cases() -> dict[str, list[dict]]:
                                                                       {"op": "remote_arrive", "requests": [_req(1006, "Eve", "Foxtrot"), _req(1007, "Flo", "Golf")]},
                                                                       {"op": "add_song", "singer": "Gus", "title": "Local"}, {"op": "remote_arrive", "requests": [_req(1008, "Bob", "Hotel")]},
                                                                       {"op": "rotation_lock"}, {"op": "remote_arrive", "requests": [_req(1009, "Hal", "India")]}],
+        "playback_start_clears_the_lock_once_a_newcomer_is_on_top": [cfg, {"op": "remote_arrive", "requests": [a1, b1, _req(1004, "Cy", "Delta"), _req(1005, "Dee", "Echo")]},
+                                                                      {"op": "move_singer", "singer": "S3", "where": "top"}, {"op": "rotation_lock"},
+                                                                      {"op": "remote_arrive", "requests": [_req(1006, "Eve", "Foxtrot")]}, {"op": "playback_start"},
+                                                                      {"op": "move_singer", "singer": "Eve", "where": "top"}, {"op": "playback_start"}, {"op": "rotation_advance", "singer": "Eve"}, {"op": "playback_start"},
+                                                                      {"op": "remote_arrive", "requests": [_req(1007, "Flo", "Golf")]}, {"op": "playback_start"}],
+        "playback_start_without_a_lock_changes_nothing": [cfg, {"op": "remote_arrive", "requests": [a1, b1]}, {"op": "playback_start"}, {"op": "rotation_lock"}, {"op": "playback_start"}],
         "rotation_lock_refused_while_the_marked_singer_is_next": [cfg, {"op": "remote_arrive", "requests": [a1, b1]}, {"op": "rotation_lock"}, {"op": "remote_arrive", "requests": [_req(1004, "Cy", "Delta")]},
                                                                     {"op": "move_singer", "singer": "S2", "where": "top"}, {"op": "rotation_lock"}, {"op": "remote_arrive", "requests": [_req(1005, "Dee", "Echo")]},
                                                                     {"op": "move_singer", "singer": "S1", "where": "top"}, {"op": "remote_arrive", "requests": [_req(1006, "Eve", "Foxtrot")]}],

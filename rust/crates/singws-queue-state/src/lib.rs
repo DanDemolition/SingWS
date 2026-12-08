@@ -12,8 +12,8 @@
 //!              rotation lock (`rotation_lock` op, `rotation_locked` setting), duet singers ("A & B", both names count against the cap) and the
 //!              attention list / failed-id set a late duet failure fills.
 //!   NOT        rows with a server-terminal state, `sort_order` / order timestamps, singer ids / sessions, deferred
-//!              adds, rename-merge. Waitlist: stale-by-timestamp purge, library-match failures (`_unmatched_request_sigs`), the song-info
-//!              edit/replace dialogs. The lock being cleared by playback.
+//!              adds, rename-merge. Waitlist: the song-info
+//!              edit/replace dialogs.
 //!              Such input answers `{"ok":false,"code":"unsupported"}` or is ignored exactly as documented per op, so a parity run on it
 //!              is expected to differ and the Python comparer reports where.
 use serde_json::{json, Map, Value};
@@ -663,7 +663,7 @@ impl State {
         let op = ev.get("op").and_then(Value::as_str).unwrap_or("");
         let known = [
             "config", "tick", "add_song", "remote_arrive", "remove_song", "remove_singer", "move_singer", "move_song", "skip_singer",
-            "rotation_advance", "complete_song", "waitlist_add", "waitlist_remove", "waitlist_restore", "rotation_lock", "restart", "load", "set_playing", "flush_deferred", "rename_singer", "rename_merge", "set_host_key",
+            "rotation_advance", "complete_song", "waitlist_add", "waitlist_remove", "waitlist_restore", "rotation_lock", "restart", "load", "set_playing", "flush_deferred", "rename_singer", "rename_merge", "set_host_key", "playback_start",
         ];
         if !known.contains(&op) {
             return (false, "unknown_op".into());
@@ -691,6 +691,7 @@ impl State {
             "restart" => self.op_restart(),
             "set_host_key" => self.op_set_host_key(ev),
             "rotation_lock" => self.op_rotation_lock(),
+            "playback_start" => self.op_playback_start(),
             "waitlist_add" => self.op_waitlist_add(ev),
             "waitlist_remove" => self.op_waitlist_remove(ev),
             "waitlist_restore" => self.op_waitlist_restore(ev),
@@ -1084,6 +1085,17 @@ impl State {
     }
 
     /// The Lock/Unlock button (`toggle_rotation_lock_button`).
+    /// Start of play-next (`_rotation_clear_lock_when_next_rotation_starts`): a locked newcomer, or the marked singer, reaching the top ends the lock.
+    fn op_playback_start(&mut self) -> (bool, String) {
+        if self.cur.rotation() {
+            let marker_was_top = self.marker_index() == Some(0);
+            if self.is_locked() && !self.queue.is_empty() && (self.queue[0].lock_new || marker_was_top) {
+                self.clear_lock();
+            }
+        }
+        (true, format!("lock={}", self.cur.locked as i32))
+    }
+
     fn op_rotation_lock(&mut self) -> (bool, String) {
         if !self.cur.rotation() || self.is_locked() || !self.lock_can_enable() {
             self.clear_lock();

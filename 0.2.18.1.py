@@ -47116,6 +47116,24 @@ class KaraokeApp(QWidget):
         except Exception:
             pass
 
+    def _rotation_clear_lock_when_next_rotation_starts(self) -> bool:
+        """Start of play-next: a locked newcomer (or the marked singer) reaching the top means the lock has done its job, so clear it.
+        Returns whether the marked singer was on top (the pick loop reads it)."""
+        marker_was_top = False
+        if self._is_rotation_mode():
+            try:
+                marker_was_top = (self._rotation_marker_index() == 0)
+            except Exception:
+                marker_was_top = False
+            try:
+                if self._is_rotation_locked() and self.queue:
+                    top = self.queue[0]
+                    if bool(top.get("rotation_lock_new", False)) or marker_was_top:
+                        self._rotation_clear_lock(save=True)
+            except Exception:
+                pass
+        return marker_was_top
+
     def _rotation_reweave_locked_tail(self):
         """Keep locked signups interleaved with the marked/returning singers."""
         if not self._is_rotation_locked() or not self.queue:
@@ -58660,21 +58678,7 @@ class KaraokeApp(QWidget):
                 _pick_setting_locked = bool(self.settings.get("rotation_locked", False))
         except Exception:
             _plan_pick_facts = None
-        marker_was_top = False
-        if self._is_rotation_mode():
-            try:
-                marker_was_top = (self._rotation_marker_index() == 0)
-            except Exception:
-                marker_was_top = False
-            # The next rotation is starting: a locked newcomer (or the marked
-            # singer) is reaching the top, so the lock has done its job — clear it.
-            try:
-                if self._is_rotation_locked() and self.queue:
-                    top = self.queue[0]
-                    if bool(top.get("rotation_lock_new", False)) or marker_was_top:
-                        self._rotation_clear_lock(save=True)
-            except Exception:
-                pass
+        marker_was_top = self._rotation_clear_lock_when_next_rotation_starts()
 
         _pn_clock.mark("snapshot_rotation")
         singer = None
