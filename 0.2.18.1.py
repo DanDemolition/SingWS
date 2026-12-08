@@ -13060,6 +13060,27 @@ class SingWSLogger:
             f.write("Traceback:\n")
             f.write(''.join(traceback.format_exception(exc_type, exc_value, exc_traceback)))
             f.write("\n")
+
+            # Probe: exceptions raised inside Qt/sip callable dispatch can arrive
+            # with an empty traceback (seen 2026-12-07: "TypeError: () missing 1
+            # required positional argument: '_path'"). Record who was calling.
+            try:
+                tb_depth = 0
+                _tb = exc_traceback
+                while _tb is not None:
+                    tb_depth += 1
+                    _tb = _tb.tb_next
+                if tb_depth <= 1:
+                    f.write("Empty-traceback probe (hook caller stack):\n")
+                    f.write(''.join(traceback.format_stack(limit=25)))
+                    f.write(f"  args={getattr(exc_value, 'args', None)!r}\n")
+                    f.write(f"  cause={exc_value.__cause__!r} context={exc_value.__context__!r}\n")
+                    for _tid, _fr in sys._current_frames().items():
+                        f.write(f"  thread {_tid}:\n")
+                        f.write(''.join(traceback.format_stack(_fr, limit=8)))
+                    f.write("\n")
+            except Exception:
+                pass
             
             # System state at crash
             if PSUTIL_AVAILABLE:
