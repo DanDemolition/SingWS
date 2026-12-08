@@ -12,7 +12,7 @@
 //!              rotation lock (`rotation_lock` op, `rotation_locked` setting), duet singers ("A & B", both names count against the cap) and the
 //!              attention list / failed-id set a late duet failure fills.
 //!   NOT        rows with a server-terminal state, `sort_order` / order timestamps, singer ids / sessions, deferred
-//!              adds, rename-merge. Waitlist: stale-by-timestamp purge, replacement tracks, library-match failures (`_unmatched_request_sigs`), the song-info
+//!              adds, rename-merge. Waitlist: stale-by-timestamp purge, library-match failures (`_unmatched_request_sigs`), the song-info
 //!              edit/replace dialogs. The lock being cleared by playback.
 //!              Such input answers `{"ok":false,"code":"unsupported"}` or is ignored exactly as documented per op, so a parity run on it
 //!              is expected to differ and the Python comparer reports where.
@@ -1773,12 +1773,58 @@ impl State {
         (true, "renamed".into())
     }
 
+    /// `_add_waiting_for_add_track`: the host picked another song for a waiting request. No limit check and no deferral (the host chose it); a request already accepted
+    /// (queued, held, or handled) is only marked handled. A `.cdg` path needs the MP3 pair lookup on disk, which is not modelled.
+    fn add_replacement_track(&mut self, rid: u64, req: &Value, track: &Map<String, Value>) -> (bool, String) {
+        let singer = row_str(req, "singer").trim().to_string();
+        if singer.is_empty() {
+            return (false, "add_error".into());
+        }
+        let accepted = self.handled.contains(&rid) || self.deferred.iter().any(|d| d.rid == rid) || self.queue.iter().any(|s| s.songs.iter().any(|x| x.rid == Some(rid)));
+        if accepted {
+            self.handled.insert(rid);
+            self.waitlist.remove(&rid);
+            self.attention.remove(&rid);
+            return (true, "added".into());
+        }
+        let text = |k: &str| track.get(k).map(pystr).unwrap_or_default().trim().to_string();
+        let path = text("path");
+        if path.is_empty() {
+            return (false, "add_error".into());
+        }
+        let (artist, title) = (text("artist"), text("title"));
+        if path.to_lowercase().ends_with(".cdg") || artist.is_empty() || title.is_empty() {
+            return (false, "unsupported".into());
+        }
+        let int = |k: &str| to_f64(req.get(k)).map(|f| f as i64).unwrap_or(0);
+        let tempo = int("tempo").clamp(-30, 30);
+        let mut entry = Entry { rid: Some(rid), local: None, artist, title, song_info: path, duet: None, key: int("key"), tempo: Some(100 + tempo), skipped: false, order: None, sid: String::new(), session: 0, host_key: String::new() };
+        entry.order = Some(add_request_order(req, entry.rid));
+        entry.sid = ["singer_id", "singer_uid"].iter().filter_map(|k| req.get(*k)).find(|v| !matches!(v, Value::Null) && !matches!(v, Value::String(t) if t.is_empty())).map(pystr).unwrap_or_default();
+        entry.session = py_int0(req.get("singer_session_id")).max(0);
+        if !self.add_song(&singer, entry, true) {
+            return (false, "unsupported".into());
+        }
+        let (primary, _duet) = parse_duet(&singer);
+        let target = name_key(if primary.is_empty() { &singer } else { &primary });
+        if let Some(si) = self.queue.iter().position(|q| name_key(&q.name) == target) {
+            self.record_order(si); // _sync_remote_singer_order(reason="host_add_waitlist_song")
+        }
+        self.handled.insert(rid);
+        self.waitlist.remove(&rid);
+        self.attention.remove(&rid);
+        (true, "added".into())
+    }
+
     fn op_waitlist_add(&mut self, ev: &Value) -> (bool, String) {
         let rid = ev.get("request_id").and_then(Value::as_i64).unwrap_or(0);
         let Some(req) = (rid > 0).then(|| self.waitlist.get(&(rid as u64)).cloned()).flatten() else {
             return (false, "unknown_waitlist_request".into());
         };
         let rid = rid as u64;
+        if let Some(track) = req.get("replacement_track").and_then(Value::as_object).filter(|m| !m.is_empty()) {
+            return self.add_replacement_track(rid, &req, track);
+        }
         if req.get("replacement_track").map(truthy).unwrap_or(false) {
             return (false, "unsupported".into());
         }
