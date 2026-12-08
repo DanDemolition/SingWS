@@ -101,6 +101,34 @@ class LiveCheckTests(unittest.TestCase):
                 self.assertFalse([l for l in log if "MISMATCH" in l or "skipped" in l], (seed, log))
             self.assertGreater(checked, 20)
 
+    def test_waitlist_streams_check_clean_when_the_opt_in_is_on(self):
+        """queue_state_shadow_waitlist: waitlist rows, attention rows and the waitlist setting are no longer skipped, and the waitlist / attention ids are compared."""
+        with _Env():
+            checked = 0
+            for name, stream in qr.core_cases().items():
+                if "waitlist" not in name and "library" not in name and "replacement" not in name:
+                    continue
+                impl = qr.PythonImpl()
+                impl.reset(stream[0])
+                world = impl.world
+                world.app.settings["queue_state_shadow_waitlist"] = True
+                log = []
+                for ev in stream[1:]:
+                    if ev["op"] == "remote_arrive":
+                        reset()
+                        rec, _t = self.reconcile_checked(world, ev["requests"], log)
+                        checked += rec is not None
+                    else:
+                        world.apply(ev)
+                bad = [l for l in log if "MISMATCH" in l or "skipped:" in l]
+                self.assertFalse(bad, (name, bad[:3]))
+            self.assertGreater(checked, 5)
+
+    def test_waitlist_stays_skipped_without_the_opt_in(self):
+        with _Env():
+            world = qr.World(waitlist=True)
+            self.assertIsNone(qss.begin(world.app, [qr._req(1, "Ada", "A")], force=True))
+
     def check_stream_profile(self, profile, seeds, length=50):
         checked = skipped = 0
         for seed in seeds:

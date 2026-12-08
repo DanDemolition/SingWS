@@ -64,6 +64,12 @@ _UNSUPPORTED_ROW_KEYS = ()
 _UNSUPPORTED_STATES = {"waiting", "failed", "failed_needs_review"}
 
 
+def waitlist_enabled(settings) -> bool:
+    """Opt-in (``queue_state_shadow_waitlist``, default OFF): also check reconciles while the waitlist is on or holds rows. The model covers the waitlist since Stage B
+    step 2, but this has only been proven offline against the replay, so it stays opt-in until a show's log shows it agreeing."""
+    return bool((settings or {}).get("queue_state_shadow_waitlist", False))
+
+
 def enabled(settings) -> bool:
     return bool((settings or {}).get("queue_state_shadow", True))
 
@@ -121,7 +127,7 @@ def _is_duet_name(name: str) -> bool:
     return any(t in low for t in ("&", "+", "/", ",", " and ", " with ", " w/", "/w "))
 
 
-def check_rows(rows) -> None:
+def check_rows(rows, allow_waitlist_states: bool = False) -> None:
     """Raises Unsnapshottable when a row uses something the Rust model does not cover."""
     if not isinstance(rows, list) or len(rows) > 500:
         raise Unsnapshottable("rows")
@@ -129,7 +135,7 @@ def check_rows(rows) -> None:
         if not isinstance(r, dict):
             continue
         state = str(r.get("state", "") or "").strip().lower()
-        if state in _UNSUPPORTED_STATES:
+        if state in _UNSUPPORTED_STATES and not allow_waitlist_states:
             raise Unsnapshottable("row state")
         if any(r.get(k) not in (None, "", 0, "0") for k in _UNSUPPORTED_ROW_KEYS):
             raise Unsnapshottable("row field")
@@ -143,8 +149,9 @@ def check_rows(rows) -> None:
 def _guard(app) -> tuple:
     """What changes if the reconcile did something the model does not know (waitlist, attention, unmatched, deferred)."""
     d = object.__getattribute__(app, "__dict__")
-    waiting = d.get("_waiting_for_add_requests")
-    attention = d.get("_remote_attention_requests")
+    settings = d.get("settings") if isinstance(d.get("settings"), dict) else {}
+    waiting = None if waitlist_enabled(settings) else d.get("_waiting_for_add_requests")  # opt-in: the waitlist and attention sets are modelled and compared
+    attention = None if waitlist_enabled(settings) else d.get("_remote_attention_requests")
     unmatched = d.get("_unmatched_remote_request_ids")
     deferred = d.get("_deferred_remote_adds")
     return (len(waiting) if isinstance(waiting, dict) else 0, len(attention) if isinstance(attention, dict) else 0,
@@ -209,23 +216,51 @@ def snapshot_state(app) -> dict:
             raise Unsnapshottable("odd pending order")
     terminal_titles = {str(int(k)): str(v or "") for k, v in (d.get("_remote_terminal_titles") or {}).items()} if isinstance(d.get("_remote_terminal_titles"), dict) else {}
     aliases = {str(k): str(v) for k, v in d["_singer_rename_aliases"].items()} if isinstance(d.get("_singer_rename_aliases"), dict) else {}
-    return {"queue_revision": int(d.get("_queue_revision", 0) or 0), "pending_order_syncs": pending, "terminal_titles": terminal_titles, "aliases": aliases,
-            "settings": {"queue_mode": str(settings.get("queue_mode", "classic")), "limit_pending_max": int(settings.get("limit_pending_max", 2) or 2),
-                         "requests_accepting": bool(settings.get("requests_accepting", True))},
-            "queue": singers, "tombstones": tombs, "removed": removed, "handled": handled}
+    state = {"queue_revision": int(d.get("_queue_revision", 0) or 0), "pending_order_syncs": pending, "terminal_titles": terminal_titles, "aliases": aliases,
+             "settings": {"queue_mode": str(settings.get("queue_mode", "classic")), "limit_pending_max": int(settings.get("limit_pending_max", 2) or 2),
+                          "requests_accepting": bool(settings.get("requests_accepting", True))},
+             "queue": singers, "tombstones": tombs, "removed": removed, "handled": handled}
+    if waitlist_enabled(settings):
+        state["settings"]["waitlist"] = bool(settings.get("use_waiting_for_add", False))
+        state["settings"]["waitlist_stale_hours"] = settings.get("waitlist_stale_hours", 24)
+        def _rows(v):
+            return [json.loads(json.dumps(r, default=str)) for r in (v.values() if isinstance(v, dict) else []) if isinstance(r, dict)]
+        state["waitlist"] = _rows(d.get("_waiting_for_add_requests"))
+        state["removed_tonight"] = _rows(d.get("_waiting_for_add_removed_tonight"))
+        state["attention"] = _rows(d.get("_remote_attention_requests"))
+    return state
 
 
 def project_app(state: dict) -> dict:
     """What is compared: structure only (no names of songs, paths or timestamps)."""
     return {"queue": [{"name": s["name"], "skipped": s["skipped"], "has_sung": s["has_sung"], "round_sung": s["round_sung"], "rotation_marker": s["rotation_marker"],
                        "temp_empty": s["temp_empty"], "songs": [[e["rid"], e["key"], e["tempo"], e["skipped"]] for e in s["songs"]]} for s in state["queue"]],
-            "tombstones": {k: v["status"] for k, v in sorted(state["tombstones"].items(), key=lambda kv: int(kv[0]))}, "removed": state["removed"], "handled": state["handled"]}
+            "tombstones": {k: v["status"] for k, v in sorted(state["tombstones"].items(), key=lambda kv: int(kv[0]))}, "removed": state["removed"], "handled": state["handled"],
+            **_waitlist_ids_app(state)}
 
 
-def project_rust(snap: dict) -> dict:
+def _rid_of(row) -> int:
+    for k in ("request_id", "id"):
+        try:
+            v = int(row.get(k) or 0)
+        except (TypeError, ValueError):
+            v = 0
+        if v > 0:
+            return v
+    return 0
+
+
+def _waitlist_ids_app(state: dict) -> dict:
+    if "waitlist" not in state:
+        return {}
+    return {"waitlist": sorted(_rid_of(r) for r in state["waitlist"]), "attention": sorted(_rid_of(r) for r in state["attention"])}
+
+
+def project_rust(snap: dict, with_waitlist: bool = False) -> dict:
     return {"queue": [{"name": s["name"], "skipped": s["skipped"], "has_sung": s["has_sung"], "round_sung": s["round_sung"], "rotation_marker": s["rotation_marker"],
                        "temp_empty": s["temporary_empty_slot"], "songs": [[e["remote_request_id"], e["key"], e["tempo_percent"], e["skipped"]] for e in s["songs"]]} for s in snap["queue"]],
-            "tombstones": {k: v["status"] for k, v in sorted(snap["tombstones"].items(), key=lambda kv: int(kv[0]))}, "removed": snap["removed_ids"], "handled": snap["handled_waitlist_ids"]}
+            "tombstones": {k: v["status"] for k, v in sorted(snap["tombstones"].items(), key=lambda kv: int(kv[0]))}, "removed": snap["removed_ids"], "handled": snap["handled_waitlist_ids"],
+            **({"waitlist": sorted(int(k) for k in snap["waitlist"]), "attention": sorted(int(k) for k in snap["attention"])} if with_waitlist else {})}
 
 
 def first_difference(a, b, path="$"):
@@ -274,7 +309,8 @@ def begin(app, rows, now: float | None = None, force: bool = False):
         t = time.monotonic()
         if not force and t - _last_started < INTERVAL_S:
             return None
-        if settings.get("use_waiting_for_add"):
+        wl = waitlist_enabled(settings)
+        if settings.get("use_waiting_for_add") and not wl:
             return _skipped("waitlist setting", _LOG)
         if settings.get("rotation_locked"):
             return _skipped("rotation lock", _LOG)
@@ -282,7 +318,7 @@ def begin(app, rows, now: float | None = None, force: bool = False):
             return _skipped("deferred adds", _LOG)
         if settings.get("defer_remote_adds_until_between_singers"):
             return _skipped("hold-while-playing setting", _LOG)  # held-while-playing intake is modelled only in the replay (the shadow does not know when a song plays)
-        if d.get("_waiting_for_add_requests") or d.get("_remote_attention_requests"):
+        if (d.get("_waiting_for_add_requests") or d.get("_remote_attention_requests")) and not wl:
             return _skipped("waitlist rows", _LOG)
         if float(d.get("_remote_clear_in_progress_until", 0.0) or 0.0) > time.time():
             return _skipped("clear in progress", _LOG)
@@ -292,7 +328,7 @@ def begin(app, rows, now: float | None = None, force: bool = False):
         except Exception:
             return _skipped("async intake check failed", _LOG)
         try:
-            check_rows(rows)
+            check_rows(rows, allow_waitlist_states=wl)
         except Unsnapshottable as why:
             return _skipped(f"rows: {why}", _LOG)
         pre = snapshot_state(app)
@@ -401,6 +437,9 @@ def _say(log, text):
 def run_helper(helper: Path, pre: dict, rows: list, now: float) -> dict:
     load = {"op": "load", "settings": pre["settings"], "queue": pre["queue"], "tombstones": pre["tombstones"], "removed": pre["removed"], "handled": pre["handled"],
             "queue_revision": pre["queue_revision"], "pending_order_syncs": pre["pending_order_syncs"], "terminal_titles": pre["terminal_titles"], "aliases": pre.get("aliases", {})}
+    for extra in ("waitlist", "removed_tonight", "attention"):
+        if extra in pre:
+            load[extra] = pre[extra]
     arrive = {"op": "remote_arrive", "requests": rows, "now": now}
     payload = json.dumps(load) + "\n" + json.dumps(arrive) + "\n"
     proc = subprocess.run([str(helper)], input=payload, capture_output=True, text=True, timeout=TIMEOUT_S, preexec_fn=lambda: os.nice(10))
@@ -421,7 +460,7 @@ def run_check(rec, post: dict, log, helper: Path | None = None, app=None) -> str
         if not out.get("result", {}).get("ok", False):
             _say(log, "skipped: the helper refused the reconcile")
             return "skipped"
-        diff = first_difference(project_app(post), project_rust(out["snapshot"]))
+        diff = first_difference(project_app(post), project_rust(out["snapshot"], with_waitlist="waitlist" in post))
         if diff is None:
             with _lock:
                 first = not _clean_noted

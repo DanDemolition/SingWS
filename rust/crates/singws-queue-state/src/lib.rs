@@ -2152,7 +2152,7 @@ impl State {
         }
         self.removed = ev.get("removed").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
         self.handled = ev.get("handled").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
-        for (field, target) in [("waitlist", &mut self.waitlist), ("removed_tonight", &mut self.removed_tonight)] {
+        for (field, target) in [("waitlist", &mut self.waitlist), ("removed_tonight", &mut self.removed_tonight), ("attention", &mut self.attention)] {
             if let Some(a) = ev.get(field).and_then(Value::as_array) {
                 for row in a {
                     let rid = request_id_of(row);
