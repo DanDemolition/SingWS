@@ -47,6 +47,9 @@ struct Settings {
     library_missing: BTreeSet<(String, String)>,
 }
 
+/// Joins the two paths of a CDG + MP3 pair inside `Entry::song_info` (the snapshot shows them as a two-item list, like the app's tuple).
+const PAIR_SEP: char = '\u{1f}';
+
 fn library_pairs(v: Option<&Value>) -> BTreeSet<(String, String)> {
     v.and_then(Value::as_array).map(|a| a.iter().filter_map(|p| { let p = p.as_array()?; Some((pystr(p.first()?).trim().to_lowercase(), pystr(p.get(1)?).trim().to_lowercase())) }).collect()).unwrap_or_default()
 }
@@ -1829,9 +1832,18 @@ impl State {
             return (false, "add_error".into());
         }
         let (artist, title) = (text("artist"), text("title"));
-        if path.to_lowercase().ends_with(".cdg") || artist.is_empty() || title.is_empty() {
+        if artist.is_empty() || title.is_empty() {
             return (false, "unsupported".into());
         }
+        // a .cdg plays with its MP3 pair; the real lookup is a disk search (the model's stand-in: the .mp3 beside it, none when the path has "nopair" in it)
+        let path = if path.to_lowercase().ends_with(".cdg") {
+            if path.contains("nopair") {
+                return (false, "add_error".into());
+            }
+            format!("{}{}.mp3", format!("{path}{PAIR_SEP}"), &path[..path.len() - 4])
+        } else {
+            path
+        };
         let int = |k: &str| to_f64(req.get(k)).map(|f| f as i64).unwrap_or(0);
         let tempo = int("tempo").clamp(-30, 30);
         let mut entry = Entry { rid: Some(rid), local: None, artist, title, song_info: path, duet: None, key: int("key"), tempo: Some(100 + tempo), skipped: false, order: None, sid: String::new(), session: 0, host_key: String::new() };
@@ -2105,7 +2117,7 @@ impl State {
                     None
                 };
                 let text = |k: &str| e.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-                songs.push(Entry { rid, local, artist: text("artist"), title: text("title"), song_info: text("song_info"), duet: e.get("duet_display").and_then(Value::as_str).map(String::from), key: e.get("key").and_then(Value::as_i64).unwrap_or(0), tempo: e.get("tempo").and_then(Value::as_i64), skipped: f(&e, "skipped"), order: e.get("request_order").and_then(Value::as_f64), sid: String::new(), session: 0, host_key: text("host_key") });
+                songs.push(Entry { rid, local, artist: text("artist"), title: text("title"), song_info: e.get("song_info").and_then(Value::as_array).map(|a| a.iter().map(pystr).collect::<Vec<_>>().join(&PAIR_SEP.to_string())).unwrap_or_else(|| text("song_info")), duet: e.get("duet_display").and_then(Value::as_str).map(String::from), key: e.get("key").and_then(Value::as_i64).unwrap_or(0), tempo: e.get("tempo").and_then(Value::as_i64), skipped: f(&e, "skipped"), order: e.get("request_order").and_then(Value::as_f64), sid: String::new(), session: 0, host_key: text("host_key") });
             }
             let uid = self.next_uid;
             self.next_uid += 1;
@@ -2233,7 +2245,7 @@ impl State {
                         if let Some(r) = e.rid {
                             in_queue.entry(r).or_default().push(e.alias());
                         }
-                        json!({"id": e.alias(), "remote_request_id": e.rid, "artist": e.artist, "title": e.title, "song_info": e.song_info,
+                        json!({"id": e.alias(), "remote_request_id": e.rid, "artist": e.artist, "title": e.title, "song_info": if e.song_info.contains(PAIR_SEP) { json!(e.song_info.split(PAIR_SEP).collect::<Vec<_>>()) } else { json!(e.song_info) },
                                "key": e.key, "tempo_percent": e.tempo, "skipped": e.skipped, "duet_display": e.duet, "request_order": e.order, "singer_session_id": e.session})
                     })
                     .collect();

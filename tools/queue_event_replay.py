@@ -151,6 +151,8 @@ class World:
                      "_restore_waitlist_request_on_server_async", "_sync_remote_removal_tombstones_async", "_save_waitlist_removed_tonight",
                      "_notify_singer_waitlist_add_failed", "_cancel_pending_singer_start_for_queue_change", "_queue_item_kind"):
             setattr(app, name, _quiet)
+        # the MP3 pair of a .cdg is a disk lookup: the stand-in pairs every .cdg whose name has no "nopair" in it
+        app._find_mp3_pair_for_cdg = lambda cdg_path: "" if "nopair" in str(cdg_path) else str(cdg_path)[:-4] + ".mp3"
         app.lookup_display_name = lambda song_path, artist_title_only=False: "Artist • Title"
         app._get_duration_secs = lambda song_path: 180
         app.is_network_configured = lambda: False
@@ -699,6 +701,10 @@ def adversarial_cases() -> dict[str, list[dict]]:
                                                       dict(_waiting(1004, "Ada", "Delta"), replacement_track={"artist": "Zed", "title": "Two", "path": "/lib/Zed-Two.zip"})]},
                                                   {"op": "waitlist_add", "request_id": 1002}, {"op": "waitlist_add", "request_id": 1003}, {"op": "waitlist_add", "request_id": 1004},
                                                   {"op": "waitlist_add", "request_id": 1002}],
+        "replacement_track_that_is_a_cdg": [dict(cfg, waitlist=True), {"op": "remote_arrive", "requests": [
+                                                dict(_waiting(1002, "Ada", "Bravo"), replacement_track={"artist": "Zed", "title": "Swap", "path": "/lib/Zed-Swap.cdg"}),
+                                                dict(_waiting(1003, "Bob", "Charlie"), replacement_track={"artist": "X", "title": "Y", "path": "/lib/nopair.cdg"})]},
+                                            {"op": "waitlist_add", "request_id": 1002}, {"op": "waitlist_add", "request_id": 1003}, {"op": "restart"}],
         "replacement_track_for_a_request_already_in_the_queue": [dict(cfg, waitlist=True), {"op": "remote_arrive", "requests": [_req(1001, "Ada", "Alpha")]},
                                                                  {"op": "remote_arrive", "requests": [_req(1001, "Ada", "Alpha"), dict(_waiting(1001, "Ada", "Alpha"), replacement_track={"artist": "Zed", "title": "Swap", "path": "/lib/Zed-Swap.zip"})]},
                                                                  {"op": "waitlist_add", "request_id": 1001}],
