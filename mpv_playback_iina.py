@@ -7,6 +7,8 @@ initialization and eliminating the previous-frame flash between songs.
 from __future__ import annotations
 
 import ctypes
+import logging
+import time
 import locale
 import os
 import sys
@@ -426,7 +428,18 @@ class MpvPlaybackPlugin:
     def durationMs(self) -> int:
         return int(self.api.lib.singws_bridge_duration(self._handle)) if self._handle else 0
     def isPlaying(self) -> bool:
-        return bool(self._loaded and self._handle and self.api.lib.singws_bridge_is_playing(self._handle))
+        if not (self._loaded and self._handle):
+            return False
+        t0 = time.perf_counter()
+        playing = bool(self.api.lib.singws_bridge_is_playing(self._handle))
+        slow_ms = (time.perf_counter() - t0) * 1000.0
+        if slow_ms >= 80.0:
+            # Seen in the stall stacks of 2026-12-03 (120-150 ms, on the GUI thread, from the 500 ms position timer): log it so the next show says how often and how long.
+            now = time.monotonic()
+            if now - getattr(self, "_slow_is_playing_logged", 0.0) >= 30.0:
+                self._slow_is_playing_logged = now
+                logging.info(f"[PERF-DIAG] bridge isPlaying took {slow_ms:.0f}ms on the calling thread")
+        return playing
     def visualsReady(self) -> bool:
         return bool(self._audio_only or (self._handle and self.api.lib.singws_bridge_visual_ready(self._handle)))
     def atEnd(self) -> bool:
