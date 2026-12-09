@@ -185,6 +185,7 @@ def snapshot_state(app) -> dict:
             songs.append({"rid": rid if rid and rid > 0 else None, "artist": str(e.get("artist") or ""), "title": str(e.get("title") or ""),
                           "key": int(e.get("key") or 0), "tempo": int(tempo) if isinstance(tempo, (int, float)) and not isinstance(tempo, bool) else None,
                           "skipped": bool(e.get("skipped", False)), "host_key": str(e.get("host_request_key") or ""),
+                          "duet_display": (str(e.get("duet_display")) if e.get("duet_display") else None),   # the partner names count against the song cap (found 2026-12-09: without it the model undercounted)
                           "request_order": float(e["request_order"]) if isinstance(e.get("request_order"), (int, float)) and not isinstance(e.get("request_order"), bool) else None})
         def _i(v):
             try:

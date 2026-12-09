@@ -137,10 +137,7 @@ class LiveCheckTests(unittest.TestCase):
             log = []
             stream = qr.generate_stream(seed, length, profile)
             world = qr.World(queue_mode=stream[0].get("queue_mode", "rotation"), limit=stream[0].get("limit_pending_max", 20))
-            # KNOWN GAP (2026-12-08): with the waitlist shadow ON, keyed seed 2 (length 50) at reconcile 45 shows app=1 song / rust=2 for a singer reached through two rename
-            # aliases (the app's cap count says "already has 2 active/pending"; the model, loaded from the pre-state, counts 1). Whole-stream replay parity is identical, so the
-            # loaded pre-state is missing something the cap reads. These profile tests keep the old behaviour (waiting rows skipped); the waitlist test above covers the on case.
-            world.app.settings["queue_state_shadow_waitlist"] = False
+            # (2026-12-09: the 2026-12-08 gap was the snapshot dropping duet_display, so the model missed the duet partner in the song-cap count; fixed, waitlist shadow now ON here)
             for ev in stream:
                 if ev["op"] == "remote_arrive":
                     rec, _t = self.reconcile_checked(world, ev["requests"], log)

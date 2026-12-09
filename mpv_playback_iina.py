@@ -316,6 +316,10 @@ class MpvPlaybackPlugin:
         self._audio_only = False
         self._shutdown = False
         self._lock = threading.RLock()
+        self._poll_lock = threading.Lock()
+        self._playing_cache = None      # (value, monotonic time) last read by the background poller
+        self._cmd_time = 0.0            # monotonic time of the last transport command: a cache older than that is never trusted
+        self._poller = None
         self._stretch = False
         self._sidefill = False
         self._tempo_percent = 100
@@ -342,13 +346,16 @@ class MpvPlaybackPlugin:
             self._error = str(exc); return False
 
     def _destroy_bridge(self):
-        handle, self._handle = self._handle, None
+        with self._poll_lock:   # the background isPlaying poller never touches a handle that is being destroyed
+            handle, self._handle = self._handle, None
+            self._playing_cache = None
         if handle:
             self.api.lib.singws_bridge_destroy(handle)
 
     def loadSingWSMedia(self, source, audio_path=None, autoplay=True,
                         semitones=0, tempo_percent=100) -> bool:
         with self._lock:
+            self._cmd_time = time.monotonic()
             self.picture_failed = False
             try:
                 # libmpv requires the process numeric locale to use a dot as
@@ -415,31 +422,74 @@ class MpvPlaybackPlugin:
                 return False
 
     def playMedia(self):
+        self._cmd_time = time.monotonic()
         if self._handle: self.api.lib.singws_bridge_play(self._handle)
     def pauseMedia(self):
+        self._cmd_time = time.monotonic()
         if self._handle: self.api.lib.singws_bridge_pause(self._handle)
     def stopMedia(self):
         self._loaded = False
+        self._cmd_time = time.monotonic()
         if self._handle: self.api.lib.singws_bridge_stop(self._handle)
     def seekMedia(self, ms):
+        self._cmd_time = time.monotonic()
         if self._handle: self.api.lib.singws_bridge_seek(self._handle, max(0, int(ms)))
     def positionMs(self) -> int:
         return int(self.api.lib.singws_bridge_position(self._handle)) if self._handle else 0
     def durationMs(self) -> int:
         return int(self.api.lib.singws_bridge_duration(self._handle)) if self._handle else 0
     def isPlaying(self) -> bool:
+        """The 500 ms position timer calls this on the GUI thread, and the native call sometimes blocks 120-150 ms (stall stacks 2026-12-03). A background poller
+        reads it every 150 ms; the GUI thread uses that answer while it is fresh (< 600 ms) and newer than the last play/pause/stop/seek/load, and otherwise
+        makes the native call itself exactly as before, so a state right after a command is never stale."""
         if not (self._loaded and self._handle):
             return False
+        cached = self._playing_cache
+        now = time.monotonic()
+        if cached is not None and cached[1] > self._cmd_time and now - cached[1] < 0.6:
+            return cached[0]
+        self._ensure_poller()
+        return self._is_playing_direct()
+
+    def _is_playing_direct(self) -> bool:
         t0 = time.perf_counter()
         playing = bool(self.api.lib.singws_bridge_is_playing(self._handle))
         slow_ms = (time.perf_counter() - t0) * 1000.0
         if slow_ms >= 80.0:
-            # Seen in the stall stacks of 2026-12-03 (120-150 ms, on the GUI thread, from the 500 ms position timer): log it so the next show says how often and how long.
             now = time.monotonic()
             if now - getattr(self, "_slow_is_playing_logged", 0.0) >= 30.0:
                 self._slow_is_playing_logged = now
                 logging.info(f"[PERF-DIAG] bridge isPlaying took {slow_ms:.0f}ms on the calling thread")
         return playing
+
+    def _ensure_poller(self):
+        if self._poller is not None and self._poller.is_alive():
+            return
+        self._poller = threading.Thread(target=self._poll_loop, name="bridge-isplaying-poll", daemon=True)
+        self._poller.start()
+
+    def _poll_loop(self):
+        idle = 0
+        while idle < 40:   # exits after ~6 s with nothing loaded; isPlaying restarts it
+            time.sleep(0.15)
+            try:
+                with self._poll_lock:
+                    handle = self._handle
+                    if not (self._loaded and handle):
+                        idle += 1
+                        continue
+                    idle = 0
+                    started = time.monotonic()
+                    value = bool(self.api.lib.singws_bridge_is_playing(handle))
+                    took = (time.monotonic() - started) * 1000.0
+                    if self._cmd_time <= started:   # a command issued while we were asking would make this answer stale
+                        self._playing_cache = (value, time.monotonic())
+                if took >= 80.0:
+                    logging.info(f"[PERF-DIAG] bridge isPlaying took {took:.0f}ms on the background poller (GUI thread unaffected)")
+                    time.sleep(1.0)
+            except Exception:
+                return
+
     def visualsReady(self) -> bool:
         return bool(self._audio_only or (self._handle and self.api.lib.singws_bridge_visual_ready(self._handle)))
     def atEnd(self) -> bool:

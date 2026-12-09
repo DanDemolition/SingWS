@@ -129,11 +129,11 @@ def check_memory(lines, settings, footprints):
 
 
 def check_iina(lines, settings, footprints):
-    slow = [m for t, m in lines if "[PERF-DIAG] bridge isPlaying" in m or "bridge isPlaying took" in m]
+    slow = [m for t, m in lines if "bridge isPlaying took" in m and "calling thread" in m]   # the background poller's slow calls do not touch the GUI
     plays = sum(1 for t, m in lines if "[SONGEND-DRIVE]" in m or t == "SONGEND-DRIVE")
     if not plays:
         return "WAITING", "no songs played in these logs"
-    return "PASSED", f"{len(slow)} slow isPlaying call(s) (>=80 ms) logged over the show" + ("; threading them off the main thread is worth doing" if len(slow) >= 5 else "; not enough to matter")
+    return "PASSED", f"{len(slow)} slow isPlaying call(s) (>=80 ms) on the GUI thread over the show" + ("; the poller thread is not enough, look at the stall stacks" if len(slow) >= 5 else "; the background poller is keeping the GUI thread clear")
 
 
 def check_crash(lines, settings, footprints):
