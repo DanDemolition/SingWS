@@ -27,10 +27,17 @@ if [[ -n "${RD:-}" ]]; then
   ( cd "$RD" && find . -type f -not -path "./song/*" -print0 | while IFS= read -r -d '' f; do mkdir -p "$D/readiness/$(dirname "$f")"; cp "$f" "$D/readiness/$f"; done ) 2>/dev/null || true
   READINESS="$(basename "$RD") ($(find "$D/readiness" -type f | wc -l | tr -d ' ') files)"
 fi
+# Native-memory samples (started by run_intel_checks.sh): the newest run, with the heap listings cut to their top 80 lines so the zip stays small.
+MS=$(ls -dt "$HOME_DIR"/memory-samples/*/ 2>/dev/null | head -1 || true)
+if [[ -n "${MS:-}" ]]; then
+  mkdir -p "$D/memory-samples"
+  for f in "$MS"*; do b=$(basename "$f"); case "$b" in heap-*) head -80 "$f" > "$D/memory-samples/$b" ;; *) cp "$f" "$D/memory-samples/$b" ;; esac; done 2>/dev/null || true
+fi
 ( cd "$T" && ditto -c -k --keepParent "$(basename "$D")" "$OUT_DIR/$(basename "$D").zip" )
 echo "Made $OUT_DIR/$(basename "$D").zip ($(du -h "$OUT_DIR/$(basename "$D").zip" | cut -f1)). Send me that one file."
 echo "It contains: $(for f in $LOGS; do printf "%s " "$(basename "$f")"; done)and settings.json with $(grep -o '":' "$D/settings.json" | wc -l | tr -d ' ') flag values."
 echo "Readiness run included: $READINESS"
+echo "Memory samples included: $(if [[ -n "${MS:-}" ]]; then ls "$D/memory-samples" | wc -l | tr -d " "; else echo none; fi) files"
 echo "Check reports included: $(if [[ -n "$CHECKS" ]]; then echo "$CHECKS" | wc -l | tr -d " "; else echo none; fi)"
 echo "Crash reports included: $(if [[ -n "$IPS" ]]; then echo "$IPS" | wc -l | tr -d " "; else echo none; fi)"
 echo "Log lines never contain hosts, keys or values (only endpoint file names)."
