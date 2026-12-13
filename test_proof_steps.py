@@ -24,11 +24,6 @@ class ProofSteps(unittest.TestCase):
         bad = ok + L(("QUEUE-STATE-SHADOW", "MISMATCH waitlist: app=1 rust=2"))
         self.assertEqual(ps.check_queue_shadow(bad, {}, [])[0], "FAILED")
 
-    def test_memory_needs_three_samples(self):
-        rows = [["t", "1", "1.2G"], ["t", "2", "1.3G"]]
-        self.assertEqual(ps.check_memory([], {}, rows)[0], "WAITING")
-        self.assertEqual(ps.check_memory([], {}, rows + [["t", "3", "1.5G"]])[0], "PASSED")
-
     def test_ledger_flow_and_next(self):
         data = {"steps": {}}
         good = L(SE("prestart"), SE("effective_duration"), SE("audio_end"))

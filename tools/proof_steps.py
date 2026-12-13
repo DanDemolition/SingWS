@@ -64,11 +64,6 @@ def _parse(text):
     return out
 
 
-def _mb(text):
-    m = re.match(r"\s*([\d.]+)\s*([KMG])", text or "")
-    return float(m.group(1)) * {"K": 1 / 1024, "M": 1, "G": 1024}[m.group(2)] if m else None
-
-
 def _songend(lines, ops, want_owner_ok=True):
     seen, bad = set(), []
     for tag, msg in lines:
@@ -120,14 +115,6 @@ def check_queue_driver(lines, settings, footprints):
     return "WAITING", "driver never had anything to remove: at the show, have the host delete a singer's request from the KaraFun/host queue while the app is up"
 
 
-def check_memory(lines, settings, footprints):
-    rows = [(r[2], _mb(r[2])) for r in footprints if len(r) >= 3 and _mb(r[2]) is not None]
-    if len(rows) < 3:
-        return "WAITING", f"{len(rows)} memory sample(s) in the zip, need 3+ (rehearsal only, never a show: bash tools/native_memory_sample.sh --freezes-singws)"
-    first, last = rows[0][1], rows[-1][1]
-    return "PASSED", f"{len(rows)} samples, footprint {first:.0f} MB -> {last:.0f} MB ({last - first:+.0f} MB): send this to be analysed, the step only proves the data exists"
-
-
 def check_iina(lines, settings, footprints):
     slow = [m for t, m in lines if "bridge isPlaying took" in m and "calling thread" in m]   # the background poller's slow calls do not touch the GUI
     plays = sum(1 for t, m in lines if "[SONGEND-DRIVE]" in m or t == "SONGEND-DRIVE")
@@ -151,7 +138,6 @@ STEPS = [
     ("queue_shadow", "Queue-state shadow agrees with the real queue", check_queue_shadow),
     ("queue_driver", "Queue-state driver applies host deletions", check_queue_driver),
     ("crash_probe", "No crashes, probe armed", check_crash),
-    ("memory_samples", "Native memory samples collected", check_memory),
     ("iina_polls", "IINA slow-poll counts", check_iina),
 ]
 

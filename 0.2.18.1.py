@@ -22,7 +22,7 @@ from pathlib import Path
 sys.setswitchinterval(0.001)
 
 _GST_RUNTIME_DEBUG = {}
-APP_VERSION = "1.0.4.8"
+APP_VERSION = "1.0.4.9"
 PROCESS_STARTUP_UTC = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 PROCESS_SESSION_UUID = str(uuid.uuid4())
 PROCESSING_NOTIFICATION_TIMEOUT_MS = 15000
@@ -2622,6 +2622,25 @@ def _last_show_slice(lines: list[str]) -> tuple[int, int, float]:
         if length >= LAST_SHOW_MIN_SECONDS:
             return first, end, length
     return runs[-1]
+
+
+def _stop_memory_samplers(run=None) -> None:
+    """Shut down any copy of the old native-memory sampler script. It suspends SingWS (vmmap/heap) and froze the picture and sound every 10 minutes on 2026-12-10;
+    an old Intel test kit left on the Mac can still start it."""
+    if sys.platform != "darwin":
+        return
+    try:
+        (run or subprocess.run)(["/usr/bin/pkill", "-f", "native_memory_sample.sh"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
+    except Exception:
+        pass
+
+
+def _start_memory_sampler_guard() -> None:
+    def loop():
+        while True:
+            _stop_memory_samplers()
+            time.sleep(60.0)
+    threading.Thread(target=loop, name="memory-sampler-guard", daemon=True).start()
 
 
 def _load_settings_for_shadow() -> dict:
@@ -65092,6 +65111,7 @@ if __name__ == "__main__":
     import gc
 
     _log_launch_identity()
+    _start_memory_sampler_guard()
 
     # Audio resilience: raise Python's GC thresholds so the cyclic
     # collector runs much less often during normal use.  The default
