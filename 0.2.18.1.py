@@ -129,6 +129,7 @@ import contextlib
 import song_index  # local module (~/SingWS/singws.db)
 import phrase_markers  # local module (~/SingWS/phrase_markers.db) — Phrase-Aligned Song Start
 import phrase_detect  # local module — tempo/beat analysis + beat-aligned loops
+import song_version_prefs  # local module — the host's preferred version per song
 import track_display  # local module — artist/title cleanup for the background-music card
 import transition_analysis  # pure, fail-closed audio/visual transition metadata
 try:
@@ -39659,6 +39660,11 @@ class KaraokeApp(QWidget):
             max_items=10,
         )
         runtime_priority = runtime_info.get("effective", [])
+        sang_this_disc = bool(disc_id) and all(str(t.get("discid") or t.get("disc_id") or "").strip().upper() == disc_id.upper() for t in matches)
+        if not sang_this_disc:
+            preferred = self._preferred_version_for(artist, title, matches, runtime_info)
+            if preferred is not None:
+                return preferred
         try:
             return pick_by_disc_priority(matches, runtime_priority, title)
         except Exception:
@@ -56005,6 +56011,9 @@ class KaraokeApp(QWidget):
         style_app_menu(menu)
         edit_action = menu.addAction("Edit Song Metadata…")
         edit_action.triggered.connect(lambda: self.open_search_track_editor(track))
+        if not str(track.get("path") or "").startswith("karafun_streaming:"):
+            prefer_action = menu.addAction("Choose Preferred Version…")
+            prefer_action.triggered.connect(lambda: self.open_preferred_version_dialog(track))
         menu.exec(self.results_list.viewport().mapToGlobal(position))
 
     def _sanitize_filename_component(self, value: str) -> str:
@@ -56270,6 +56279,7 @@ class KaraokeApp(QWidget):
                 if not rename_map:
                     rename_map = {path: path}
                 self._apply_track_rename_map(rename_map, new_artist, new_title, new_disc)
+                self._version_prefs().rename_paths(rename_map, new_artist, new_title)
                 self._update_song_index_for_rename(rename_map, new_artist, new_title, new_disc)
                 self._persist_tracks_json(trigger_reindex=False)
                 self.update_queue_display()
@@ -61761,6 +61771,118 @@ class KaraokeApp(QWidget):
             pass
         _perf_log_if_slow("remote_request_reconcile_total", (time.perf_counter() - _perf_t0) * 1000.0)
 
+    def _version_prefs(self):
+        store = self.__dict__.get("_version_prefs_store")
+        if store is None:
+            store = song_version_prefs.VersionPreferences(APP_USER_DIR / "song_version_preferences.json", save=_save_json_atomic)
+            self.__dict__["_version_prefs_store"] = store
+        return store
+
+    def _preferred_version_for(self, artist, title, matches, runtime_info):
+        """The host's per-song choice, ranked below the singer's own priority and above the host's disc priority. None = no choice applies."""
+        try:
+            path = self._version_prefs().preferred_path(artist, title)
+            if not path or not os.path.isfile(path):
+                return None
+            candidates = list(matches)
+            if not any(str(m.get("path") or "") == path for m in candidates):
+                track = self._find_track_by_path_ci(path)
+                if isinstance(track, dict):
+                    candidates.append(track)
+            brand = str((runtime_info or {}).get("singer_normalized") or "")
+            singer_has = (lambda m: track_matches_disc_brand(m, brand)) if brand else None
+            return song_version_prefs.choose(candidates, path, singer_has)
+        except Exception as exc:
+            logging.info(f"[VERSION-PREF] skipped: {exc!r}")
+            return None
+
+    def open_preferred_version_dialog(self, track: dict):
+        """Right-click a library song: pick which of the versions on this Mac to use for it from now on. Artist/title can be edited to catch other spellings."""
+        artist = str(track.get("artist", "") or "").strip()
+        title = str(track.get("title", "") or "").strip()
+        if not title:
+            a2, t2, _d = self._split_display_artist_title_disc(str(track.get("display", "") or ""), "")
+            artist, title = artist or a2, t2
+        original = (artist, title)
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Preferred Version")
+        dlg.resize(760, 420)
+        try:
+            base = self.palette().color(QPalette.ColorRole.Base)
+            win = self.palette().color(QPalette.ColorRole.Window)
+            txtc = self.palette().color(QPalette.ColorRole.Text)
+            dlg.setStyleSheet(dialog_stylesheet(win, base, txtc))
+        except Exception:
+            pass
+        v = QVBoxLayout(dlg)
+        note = QLabel("A singer's own priority still comes first. Edit the artist or title to find versions spelled differently.")
+        note.setWordWrap(True)
+        v.addWidget(note)
+        edits = []
+        for label, value in (("Artist:", artist), ("Title:", title)):
+            row = QHBoxLayout()
+            row.addWidget(QLabel(label))
+            edit = QLineEdit(value)
+            row.addWidget(edit, 1)
+            v.addLayout(row)
+            edits.append(edit)
+        versions = QListWidget()
+        v.addWidget(versions, 1)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        use_btn = buttons.addButton("Always Use This Version", QDialogButtonBox.ButtonRole.AcceptRole)
+        clear_btn = buttons.addButton("Clear Preference", QDialogButtonBox.ButtonRole.DestructiveRole)
+        v.addWidget(buttons)
+
+        def refresh():
+            versions.clear()
+            a, t = edits[0].text().strip(), edits[1].text().strip()
+            current = self._version_prefs().preferred_path(a, t)
+            clear_btn.setEnabled(bool(current))
+            found = list(self._find_song_for_request(a, t)) if t else []
+            if not any(str(m.get("path") or "") == str(track.get("path") or "") for m in found) and (a, t) == original:
+                found.insert(0, track)
+            for match in found:
+                path = str(match.get("path") or "")
+                if not path or path.startswith("karafun_streaming:"):
+                    continue
+                _text, tooltip, left, right = self._build_search_row_text(match)
+                mark = "★  " if current and path == current else ""
+                item = QListWidgetItem(f"{mark}{left}    {right}    —    {os.path.basename(path)}")
+                item.setToolTip(path)
+                item.setData(Qt.ItemDataRole.UserRole, match)
+                versions.addItem(item)
+                if path == (current or str(track.get("path") or "")):
+                    versions.setCurrentItem(item)
+            use_btn.setEnabled(versions.count() > 0)
+
+        timer = QTimer(dlg)
+        timer.setSingleShot(True)
+        timer.setInterval(350)
+        timer.timeout.connect(refresh)
+        for edit in edits:
+            edit.textEdited.connect(lambda _t: timer.start())
+
+        def use():
+            item = versions.currentItem()
+            if item is None:
+                return
+            chosen = item.data(Qt.ItemDataRole.UserRole)
+            names = [original, (edits[0].text().strip(), edits[1].text().strip()), (str(chosen.get("artist") or ""), str(chosen.get("title") or ""))]
+            self._version_prefs().set(names, str(chosen.get("path") or ""))
+            logging.info(f"[VERSION-PREF] set for '{original[0]} - {original[1]}' file={os.path.basename(str(chosen.get('path') or ''))}")
+            dlg.accept()
+
+        def clear():
+            self._version_prefs().clear(edits[0].text().strip(), edits[1].text().strip())
+            refresh()
+
+        use_btn.clicked.connect(use)
+        clear_btn.clicked.connect(clear)
+        buttons.rejected.connect(dlg.reject)
+        versions.itemDoubleClicked.connect(lambda _i: use())
+        refresh()
+        dlg.exec()
+
     def _find_song_for_request(self, artist: str, title: str) -> list:
         """Resolve a web request to library track(s) using the SAME index search
         the in-app library search uses (song_index.search_songs), instead of a
@@ -61969,6 +62091,7 @@ class KaraokeApp(QWidget):
             if not local_matches and artist and title:
                 return _external_karafun_payload()
             matches = local_matches
+            all_local_matches = list(local_matches)
             # Prefer the host's local video when several physical versions
             # exist, while still using any other playable local version before
             # falling back to the KaraFun app.
@@ -61993,7 +62116,8 @@ class KaraokeApp(QWidget):
             max_items=10,
         )
         runtime_priority = runtime_info.get("effective", [])
-        chosen = pick_by_disc_priority(matches, runtime_priority, title)
+        chosen = self._preferred_version_for(artist, title, all_local_matches if is_karafun else matches, runtime_info) \
+            or pick_by_disc_priority(matches, runtime_priority, title)
         chosen_path = str(chosen.get("path") or "")
         base, ext = os.path.splitext(chosen_path)
         ext = ext.lower()
