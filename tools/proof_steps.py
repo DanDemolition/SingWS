@@ -123,7 +123,7 @@ def check_queue_driver(lines, settings, footprints):
 def check_memory(lines, settings, footprints):
     rows = [(r[2], _mb(r[2])) for r in footprints if len(r) >= 3 and _mb(r[2]) is not None]
     if len(rows) < 3:
-        return "WAITING", f"{len(rows)} memory sample(s) in the zip, need 3+ (run_intel_checks.sh starts the sampler; leave SingWS up for 30+ minutes with songs playing)"
+        return "WAITING", f"{len(rows)} memory sample(s) in the zip, need 3+ (rehearsal only, never a show: bash tools/native_memory_sample.sh --freezes-singws)"
     first, last = rows[0][1], rows[-1][1]
     return "PASSED", f"{len(rows)} samples, footprint {first:.0f} MB -> {last:.0f} MB ({last - first:+.0f} MB): send this to be analysed, the step only proves the data exists"
 
