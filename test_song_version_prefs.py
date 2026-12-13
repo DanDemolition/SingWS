@@ -27,10 +27,29 @@ class VersionPrefs(unittest.TestCase):
         self.assertEqual(again.preferred_path("Todd Rundgren", "Hello Its Me"), "")
 
     def test_singer_priority_beats_the_song_choice(self):
-        matches = [{"path": "/a.mp4", "brand": "SC"}, {"path": "/b.mp4", "brand": "KV"}]
-        self.assertEqual(svp.choose(matches, "/b.mp4", None)["path"], "/b.mp4")
-        self.assertIsNone(svp.choose(matches, "/b.mp4", lambda m: m["brand"] == "SC"))
-        self.assertEqual(svp.choose(matches, "/b.mp4", lambda m: m["brand"] == "ZZ")["path"], "/b.mp4")
+        matches = [{"path": "/a.mp4", "disc_id": "SC1234"}, {"path": "/b.mp4", "disc_id": "KV5678"}]
+        match = lambda m, brand: m["disc_id"].startswith(brand)
+        self.assertEqual(svp.choose(matches, "/b.mp4")["path"], "/b.mp4")
+        self.assertIsNone(svp.choose(matches, "/b.mp4", "SC", match))
+        self.assertEqual(svp.choose(matches, "/b.mp4", "ZZ", match)["path"], "/b.mp4")
+
+    def test_rust_and_python_find_the_same_entry(self):
+        if svp._rust() is None:
+            self.skipTest("the Rust library is not built")
+        entries = [{"path": f"/{i}", "names": [list(n)]} for i, n in enumerate([("Todd Rundgren", "Hello Its Me"), ("The Righteous Brothers", "Unchained Melody"),
+                   ("Amy Winehouse", "Valerie"), ("Amy Winehouse", "Valerie (Acoustic)"), ("Smith, John Michael", "3 AM"), ("Abba", "Fire"), ("Matchbox Twenty", "Cryin")])]
+        store = svp.VersionPreferences("/nonexistent")
+        store._entries = entries
+        asked = [("Todd Rundgrin", "Hello It's Me"), ("Rightous Brothers", "Unchained Melody"), ("Amy Winehouse", "Velerie"), ("Winehouse Amy", "Valerie - Acoustic"),
+                 ("John Michael Smith", "three am"), ("Ebba", "Fire"), ("Abba", "Fine"), ("matchbox20", "Crying"), ("Nobody", "Nothing"), ("", ""), ("Beyoncé", "Halo")]
+        for artist, title in asked:
+            rust = store._find(artist, title)
+            saved, svp._RUST[:] = list(svp._RUST), [None]
+            try:
+                python = store._find(artist, title)
+            finally:
+                svp._RUST[:] = saved
+            self.assertIs(rust, python, (artist, title))
 
 
 if __name__ == "__main__":

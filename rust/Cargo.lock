@@ -2487,6 +2487,7 @@ name = "singws-discbrand"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "singws-dbw",
 ]
 
 [[package]]
@@ -2498,6 +2499,7 @@ name = "singws-dsp-ffi"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "singws-discbrand",
  "singws-dsp",
  "singws-karafun-svc",
  "singws-mac",

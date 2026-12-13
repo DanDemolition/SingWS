@@ -604,6 +604,33 @@ pub unsafe extern "C" fn singws_songend_json(request: *const std::os::raw::c_cha
     }
 }
 
+/// The preferred-version rule (`singws_discbrand::version_pref`).
+///
+/// # Safety
+/// `request` must be a NUL-terminated string and `out` writable for `cap` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn singws_version_pref_json(request: *const std::os::raw::c_char, out: *mut u8, cap: usize) -> i64 {
+    if request.is_null() || out.is_null() {
+        return -1;
+    }
+    let r = catch_unwind(AssertUnwindSafe(|| {
+        let req = unsafe { std::ffi::CStr::from_ptr(request) }.to_str().map_err(|_| ())?;
+        Ok::<String, ()>(singws_discbrand::version_pref::answer_json(req))
+    }));
+    match r {
+        Err(_) => -3,
+        Ok(Err(())) => -1,
+        Ok(Ok(json)) => {
+            let b = json.as_bytes();
+            if b.len() > cap {
+                return -2;
+            }
+            unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), out, b.len()) };
+            b.len() as i64
+        }
+    }
+}
+
 /// The macOS keep-awake assertion through the platform shim (`singws-mac`): the opt-in replacement of `mac_keep_awake.py`'s PyObjC call (setting `mac_shim_keep_awake`).
 /// `op` 1 = begin (`reason` a NUL-terminated string; returns 1 when held), 0 = end (returns 0), 2 = is it held (1/0). Anything else, or a panic: -1.
 ///

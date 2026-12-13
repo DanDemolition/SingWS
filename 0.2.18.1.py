@@ -61790,8 +61790,7 @@ class KaraokeApp(QWidget):
                 if isinstance(track, dict):
                     candidates.append(track)
             brand = str((runtime_info or {}).get("singer_normalized") or "")
-            singer_has = (lambda m: track_matches_disc_brand(m, brand)) if brand else None
-            return song_version_prefs.choose(candidates, path, singer_has)
+            return song_version_prefs.choose(candidates, path, brand, track_matches_disc_brand)
         except Exception as exc:
             logging.info(f"[VERSION-PREF] skipped: {exc!r}")
             return None

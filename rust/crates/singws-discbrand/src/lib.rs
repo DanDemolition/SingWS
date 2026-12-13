@@ -1,6 +1,8 @@
 //! The disc / brand rules of 0.2.18.1.py (lines ~4681-5016): which karaoke company a disc id belongs to, the priority list a request is resolved with, and the picker list.
 //! Text is handled like Python's `str`: `.upper()` is the full Unicode mapping, `.strip()` and `\s` use Python's whitespace set, sorting is by code point. Values that are not text
 //! (numbers, lists) are DECLINED by the callers; non-ASCII digits in the picker rule are declined (Python's `isdigit` differs from Rust's classes).
+pub mod version_pref;
+
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 

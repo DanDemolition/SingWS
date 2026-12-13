@@ -15,6 +15,42 @@ from pathlib import Path
 
 import song_index
 
+_RUST: list = []
+_OUT_CAP = 4096
+
+
+def _rust():
+    """The DSP library's preferred-version function, or None (then the Python rule below decides)."""
+    if not _RUST:
+        fn = None
+        try:
+            import ctypes
+            import songend_drive
+            lib = songend_drive._library()
+            if lib is not None:
+                fn = lib.singws_version_pref_json
+                fn.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
+                fn.restype = ctypes.c_int64
+        except Exception:
+            fn = None
+        _RUST.append(fn)
+    return _RUST[0]
+
+
+def _ask(request: dict):
+    """(index-or-None, True) from Rust, or (None, False) when Rust cannot answer."""
+    fn = _rust()
+    if fn is None:
+        return None, False
+    try:
+        import ctypes
+        out = ctypes.create_string_buffer(_OUT_CAP)
+        n = fn(json.dumps(request).encode("utf-8"), out, _OUT_CAP)
+        answer = json.loads(out.raw[:n].decode("utf-8")) if n >= 0 else {}
+        return (answer["v"], True) if "v" in answer else (None, False)
+    except Exception:
+        return None, False
+
 _VARIANTS = ("acoustic", "live", "remix", "demo", "unplugged", "instrumental", "radio edit", "extended", "reprise", "cover", "a cappella", "acapella", "stripped",
              "piano version", "duet", "medley", "orchestral", "slowed", "sped up")
 
@@ -62,6 +98,9 @@ class VersionPreferences:
     def _find(self, artist: str, title: str):
         if not str(title or "").strip():
             return None
+        answer, ok = _ask({"op": "find", "entries": self._load(), "artist": str(artist or ""), "title": str(title or "")})
+        if ok:
+            return None if answer is None else self._load()[answer]
         tags = _variant_tags(title)
         key = (song_index.fuzzy_match_key(artist), song_index.fuzzy_match_key(title))
         entries = self._load()
@@ -128,11 +167,17 @@ class VersionPreferences:
                 self._write()
 
 
-def choose(matches: list, preferred_path: str, singer_brand_matches) -> dict | None:
-    """The preferred track from `matches`, unless the singer's own priority is satisfied by one of them (`singer_brand_matches(track)`); None = let priority decide."""
+def choose(matches: list, preferred_path: str, singer_brand: str = "", brand_matches=None) -> dict | None:
+    """The preferred track from `matches`, unless one of them satisfies the singer's own brand; None = let priority decide. Rust decides; the Python
+    lines below run only when the library is missing."""
     if not preferred_path:
         return None
-    if singer_brand_matches is not None and any(singer_brand_matches(m) for m in matches):
+    norm = lambda p: os.path.normcase(os.path.normpath(str(p or "")))
+    rows = [dict({k: str(v) for k, v in m.items() if isinstance(v, (str, int, float))}, path=norm(m.get("path"))) for m in matches]
+    answer, ok = _ask({"op": "choose", "matches": rows, "preferred": norm(preferred_path), "brand": str(singer_brand or "")})
+    if ok:
+        return None if answer is None else matches[answer]
+    if singer_brand and brand_matches is not None and any(brand_matches(m, singer_brand) for m in matches):
         return None
     for m in matches:
         if _same_path(m.get("path"), preferred_path):
