@@ -412,8 +412,8 @@ app = BUNDLE(
     info_plist={
         'CFBundleName': 'SingWS',
         'CFBundleDisplayName': 'SingWS',
-        'CFBundleShortVersionString': '1.0.4.9',
-        'CFBundleVersion': '1.0.4.9',
+        'CFBundleShortVersionString': '1.0.4.10',
+        'CFBundleVersion': '1.0.4.10',
         'LSMinimumSystemVersion': '12.3',
         'NSHighResolutionCapable': True,
         'NSLocationWhenInUseUsageDescription': (
