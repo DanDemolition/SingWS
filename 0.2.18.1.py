@@ -22,7 +22,7 @@ from pathlib import Path
 sys.setswitchinterval(0.001)
 
 _GST_RUNTIME_DEBUG = {}
-APP_VERSION = "1.0.4.9"
+APP_VERSION = "1.0.4.10"
 PROCESS_STARTUP_UTC = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 PROCESS_SESSION_UUID = str(uuid.uuid4())
 PROCESSING_NOTIFICATION_TIMEOUT_MS = 15000
@@ -2641,6 +2641,56 @@ def _start_memory_sampler_guard() -> None:
             _stop_memory_samplers()
             time.sleep(60.0)
     threading.Thread(target=loop, name="memory-sampler-guard", daemon=True).start()
+
+
+MEMORY_BURST_BLOCKS = 2_000_000
+MEMORY_BURST_MAX_REPORTS = 12
+
+
+class _MemoryBurstProbe:
+    """Names what is running when Python objects pile up (James, 2026-12-12: 2.9 M -> 12.5 M blocks, then a 24 s full collection). Reads one counter every 2 s;
+    only on a jump does it copy the threads' Python stacks. Nothing is suspended and nothing is walked."""
+
+    def __init__(self, blocks=None, frames=None, emit=None):
+        self._blocks = blocks or sys.getallocatedblocks
+        self._frames = frames or sys._current_frames
+        self._emit = emit or logging.info
+        self.last = None
+        self.reports = 0
+        self._quiet_until = 0.0
+
+    def tick(self, now: float) -> bool:
+        count = self._blocks()
+        previous, self.last = self.last, count
+        if previous is None or count - previous < MEMORY_BURST_BLOCKS or now < self._quiet_until or self.reports >= MEMORY_BURST_MAX_REPORTS:
+            return False
+        self.reports += 1
+        self._quiet_until = now + 30.0
+        names = {t.ident: t.name for t in threading.enumerate()}
+        parts = []
+        for ident, frame in list(self._frames().items()):
+            if ident == threading.get_ident():
+                continue
+            calls = []
+            while frame is not None and len(calls) < 6:
+                calls.append(f"{frame.f_code.co_name}:{frame.f_lineno}")
+                frame = frame.f_back
+            parts.append(f"{names.get(ident, ident)}[{' < '.join(calls)}]")
+        self._emit(f"[MEMORY-BURST] +{(count - previous) / 1e6:.1f}M python blocks in 2s (now {count / 1e6:.1f}M); threads: {' | '.join(parts)}"[:3000])
+        return True
+
+
+def _start_memory_burst_probe() -> None:
+    probe = _MemoryBurstProbe()
+
+    def loop():
+        while True:
+            try:
+                probe.tick(time.monotonic())
+            except Exception:
+                pass
+            time.sleep(2.0)
+    threading.Thread(target=loop, name="memory-burst-probe", daemon=True).start()
 
 
 def _load_settings_for_shadow() -> dict:
@@ -65112,6 +65162,7 @@ if __name__ == "__main__":
 
     _log_launch_identity()
     _start_memory_sampler_guard()
+    _start_memory_burst_probe()
 
     # Audio resilience: raise Python's GC thresholds so the cyclic
     # collector runs much less often during normal use.  The default
