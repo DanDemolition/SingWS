@@ -1,0 +1,93 @@
+{
+  "steps": {
+    "crash_probe": {
+      "history": [
+        {
+          "date": "2026-12-12",
+          "label": "show 2026-12-10 intel 1.0.4.8",
+          "note": "no crash lines this session (the probe stays armed)",
+          "state": "PASSED"
+        }
+      ],
+      "passed": {
+        "date": "2026-12-12",
+        "label": "show 2026-12-10 intel 1.0.4.8",
+        "note": "no crash lines this session (the probe stays armed)"
+      }
+    },
+    "iina_polls": {
+      "history": [
+        {
+          "date": "2026-12-12",
+          "label": "show 2026-12-10 intel 1.0.4.8",
+          "note": "0 slow isPlaying call(s) (>=80 ms) on the GUI thread over the show; the background poller is keeping the GUI thread clear",
+          "state": "PASSED"
+        }
+      ],
+      "passed": {
+        "date": "2026-12-12",
+        "label": "show 2026-12-10 intel 1.0.4.8",
+        "note": "0 slow isPlaying call(s) (>=80 ms) on the GUI thread over the show; the background poller is keeping the GUI thread clear"
+      }
+    },
+    "memory_samples": {
+      "history": [
+        {
+          "date": "2026-12-12",
+          "label": "show 2026-12-10 intel 1.0.4.8",
+          "note": "27 samples, footprint 556 MB -> 1638 MB (+1082 MB): send this to be analysed, the step only proves the data exists",
+          "state": "PASSED"
+        }
+      ],
+      "passed": {
+        "date": "2026-12-12",
+        "label": "show 2026-12-10 intel 1.0.4.8",
+        "note": "27 samples, footprint 556 MB -> 1638 MB (+1082 MB): send this to be analysed, the step only proves the data exists"
+      }
+    },
+    "queue_driver": {
+      "history": [
+        {
+          "date": "2026-12-12",
+          "label": "show 2026-12-10 intel 1.0.4.8",
+          "note": "driver never had anything to remove: at the show, have the host delete a singer's request from the KaraFun/host queue while the app is up",
+          "state": "WAITING"
+        }
+      ],
+      "passed": null
+    },
+    "queue_shadow": {
+      "history": [
+        {
+          "date": "2026-12-12",
+          "label": "show 2026-12-10 intel 1.0.4.8",
+          "note": "no comparison ran: at the show let singers request songs and the host change the queue for a few minutes (one check per 30 s)",
+          "state": "WAITING"
+        }
+      ],
+      "passed": null
+    },
+    "songend_rules": {
+      "history": [
+        {
+          "date": "2026-12-12",
+          "label": "show 2026-12-10 intel 1.0.4.8",
+          "note": "not seen yet: resume_plan, can_overlap, auto_advance. Let a song end with music resume and the next singer auto-advancing; use a duet/overlap song if you have one.",
+          "state": "WAITING"
+        }
+      ],
+      "passed": null
+    },
+    "songend_timing": {
+      "history": [
+        {
+          "date": "2026-12-12",
+          "label": "show 2026-12-10 intel 1.0.4.8",
+          "note": "not seen yet: effective_duration, audio_end. Play 3+ songs to the end with the song-end gates on.",
+          "state": "WAITING"
+        }
+      ],
+      "passed": null
+    }
+  }
+}

@@ -2645,7 +2645,8 @@ def _build_last_show_package(days: int = 7, *, crash_log: str | Path | None = No
     # a bundle that stops short of the problem is not worth sending.
     flush_log_queue()
     shadow_now = time.time()
-    found = list(_recent_log_files(days))
+    # Crash reports and freeze stacks are attached as their own files below, never merged into the show's log lines (where the last-show slice dropped them).
+    found = [p for p in _recent_log_files(days) if not (p.name.startswith("crash_report_") or p.name == "singws_stall_stacks.log")]
 
     def _mtime(path: Path) -> float:
         try:
@@ -2675,6 +2676,17 @@ def _build_last_show_package(days: int = 7, *, crash_log: str | Path | None = No
                 extra.append(cp)
         except Exception:
             pass
+    # Recent crash reports and the freeze stacks go in every package (2026-12-12: James's logs showed a crash and 24-32 s freezes, but the files that explain them stayed on his Mac).
+    try:
+        recent = [c for c in LOGS_DIR.glob("crash_report_*.log") if c.is_file() and shadow_now - c.stat().st_mtime < days * 86400]
+        for cp in sorted(recent, key=lambda c: c.stat().st_mtime)[-5:]:
+            if cp not in used and cp not in extra:
+                extra.append(cp)
+        stacks = LOGS_DIR / "singws_stall_stacks.log"
+        if stacks.is_file() and shadow_now - stacks.stat().st_mtime < days * 86400 and stacks not in used:
+            extra.append(stacks)
+    except Exception:
+        pass
     if not lines and not extra:
         return {"package": None, "files": [], "window": "", "error": "No SingWS log files from the requested window."}
     first, end, length = _last_show_slice(lines)
