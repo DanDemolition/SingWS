@@ -1,5 +1,7 @@
 # SingWS handoff
 
+**2026-12-13 (1.0.5.0, RELEASED 2026-12-13).** Same code as 1.0.4.11, renumbered at the operator's request.
+
 **2026-12-13 (1.0.4.11, RELEASED 2026-12-13).** Per-song preferred version: right-click a library search result -> "Choose Preferred Version…" (saved in ~/SingWS/song_version_preferences.json). Order: singer's own priority, then this choice, then the host disc priority. The rule is Rust (`singws-discbrand::version_pref`, via the DSP library's `singws_version_pref_json`); Python is only the fallback. Full suite: 2812 passed, 74 skipped.
 
 **2026-12-13 (1.0.4.10, RELEASED 2026-12-13).** Adds `[MEMORY-BURST]`: every 2 s reads `sys.getallocatedblocks()` and on a +2 M jump logs each thread's Python stack (at most 12 per run). For James's 2.9 M -> 12.5 M bursts and 24-32 s full-GC freezes; read it in his next log. Full suite before release: 2808 passed, 74 skipped.
