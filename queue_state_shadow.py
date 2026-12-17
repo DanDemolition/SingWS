@@ -7,7 +7,7 @@ SHADOW ONLY. Python's queue is always the one in use; nothing here changes it, s
 Why it cannot cry wolf about operations the Rust model does not know: it resynchronises from the app's real state before EVERY checked reconcile (the helper
 is told to ``load`` the pre-state), so edits made by drag/undo/rename/other code between two reconciles never count. A reconcile is not checked at all when
 it touches something the model does not cover: the waitlist (setting on, a ``waiting``/failed row, or the waitlist/attention/unmatched sets changing while it
-ran), deferred or async intake, rotation lock, duets, server-terminal rows, ``sort_order``, KaraFun rows, or a clear window. Library-match failures show up as a
+ran), deferred intake, rotation lock, duets, server-terminal rows, ``sort_order``, or a clear window (rows the background intake is adding, and new KaraFun rows, are left out of the comparison). Library-match failures show up as a
 change of the waitlist/attention sets and are skipped the same way.
 
 At most one check per ``INTERVAL_S``. Log lines (grep ``QUEUE-STATE-SHADOW``):
@@ -144,6 +144,47 @@ def check_rows(rows, allow_waitlist_states: bool = False) -> None:
         blob = " ".join(str(r.get(k) or "") for k in ("selected_source", "provider", "source_provider", "selected_version", "selected_brand", "brand", "version", "provider_track_id", "selected_disc_id")).lower()
         if "karafun" in blob or blob.strip().startswith("kf_"):
             raise Unsnapshottable("karafun row")
+
+
+_PROVIDER_KEYS = ("selected_source", "provider", "source_provider", "selected_version", "selected_brand", "brand", "version", "provider_track_id", "selected_disc_id")
+
+
+def _is_karafun_row(row: dict) -> bool:
+    blob = " ".join(str(row.get(k) or "") for k in _PROVIDER_KEYS).lower()
+    return "karafun" in blob or blob.strip().startswith("kf_")
+
+
+def _inflight(app) -> set:
+    ids = object.__getattribute__(app, "__dict__").get("_remote_request_intake_inflight")
+    return set(ids) if isinstance(ids, set) else set()
+
+
+def _queued_ids(queue) -> set:
+    out = set()
+    for singer in queue or []:
+        for e in (singer.get("songs") or []) if isinstance(singer, dict) else []:
+            try:
+                out.add(int((e.get("remote_request_id") if "remote_request_id" in e else e.get("rid")) or 0))
+            except (AttributeError, TypeError, ValueError):
+                pass
+    return out - {0}
+
+
+def comparable_rows(rows: list, queued: set, inflight: set) -> list:
+    """The rows this reconcile acted on by itself. The live app adds a NEW request on a background thread after the reconcile returns, so rows being added are
+    left out, and so are new KaraFun rows (the model has no KaraFun add). Rows already queued, finished or waiting are kept, with the provider names blanked."""
+    out = []
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        state = str(r.get("state", "") or "").strip().lower()
+        finished = state in {"removed", "completed", "sung"} or bool(r.get("removed_at")) or bool(r.get("completed_at"))
+        rid = _rid_of(r)
+        karafun = _is_karafun_row(r)
+        if not finished and state not in _UNSUPPORTED_STATES and rid not in queued and (rid in inflight or karafun):
+            continue
+        out.append({k: v for k, v in r.items() if k not in _PROVIDER_KEYS} if karafun else dict(r))
+    return out
 
 
 def _guard(app) -> tuple:
@@ -299,8 +340,9 @@ def _summ(v) -> str:
 
 
 class Recorder:
-    def __init__(self, pre: dict, rows: list, guard: tuple, now: float):
+    def __init__(self, pre: dict, rows: list, guard: tuple, now: float, inflight: set | None = None):
         self.pre, self.rows, self.guard, self.now = pre, rows, guard, now
+        self.inflight = inflight or set()
 
 
 def begin(app, rows, now: float | None = None, force: bool = False):
@@ -327,20 +369,17 @@ def begin(app, rows, now: float | None = None, force: bool = False):
             return _skipped("waitlist rows", _LOG)
         if float(d.get("_remote_clear_in_progress_until", 0.0) or 0.0) > time.time():
             return _skipped("clear in progress", _LOG)
+        inflight = _inflight(app)
+        queued = _queued_ids(d.get("queue"))
         try:
-            if app._should_async_remote_request_intake():
-                return _skipped("async intake", _LOG)
-        except Exception:
-            return _skipped("async intake check failed", _LOG)
-        try:
-            check_rows(rows, allow_waitlist_states=wl)
+            check_rows(comparable_rows(rows if isinstance(rows, list) else [], queued, inflight), allow_waitlist_states=wl)
         except Unsnapshottable as why:
             return _skipped(f"rows: {why}", _LOG)
         pre = snapshot_state(app)
         if any(_is_duet_name(s["name"]) for s in pre["queue"]):
             return _skipped("duet in queue", _LOG)
         _last_started = t
-        return Recorder(pre, [dict(r) for r in rows if isinstance(r, dict)], _guard(app), time.time() if now is None else now)
+        return Recorder(pre, [dict(r) for r in rows if isinstance(r, dict)], _guard(app), time.time() if now is None else now, inflight)
     except Unsnapshottable as why:
         return _skipped(f"state: {why}", _LOG)
     except Exception:  # noqa: BLE001
@@ -355,6 +394,8 @@ def finish(rec, app, log, wait: bool = False):
         if _guard(app) != rec.guard:
             return None  # the reconcile touched the waitlist / attention / unmatched / deferred state: outside the model
         post = snapshot_state(app)
+        # rows the reconcile handed to (or left with) the background intake are not its own work
+        rec.rows = comparable_rows(rec.rows, _queued_ids(post["queue"]) | _queued_ids(rec.pre["queue"]), rec.inflight | _inflight(app))
         thread = threading.Thread(target=run_check, args=(rec, post, log, None, app), name="queue-state-shadow", daemon=True)
         thread.start()
         if wait:
@@ -365,6 +406,10 @@ def finish(rec, app, log, wait: bool = False):
 
 
 MAX_DRIVER_REMOVALS = 5
+
+
+def _without(projected: dict, rids: list) -> dict:
+    return dict(projected, queue=[dict(s, songs=[x for x in s["songs"] if x[0] not in rids]) for s in projected["queue"]])
 
 
 def host_removed_ghosts(post: dict, rust_snapshot: dict) -> list:
@@ -477,7 +522,10 @@ def run_check(rec, post: dict, log, helper: Path | None = None, app=None) -> str
             settings = (object.__getattribute__(app, "__dict__").get("settings") or {}) if app is not None else {}
             mode = driver_mode(settings)
             if mode != "off":
-                drive(app, host_removed_ghosts(post, out["snapshot"]), mode, log)
+                ghosts = host_removed_ghosts(post, out["snapshot"])
+                drive(app, ghosts, mode, log)
+                if ghosts and first_difference(_without(project_app(post), ghosts), project_rust(out["snapshot"], with_waitlist="waitlist" in post)) is None:
+                    return "ghost"   # the stale copies are the whole difference: the driver's job, not a disagreement about the rules
         except Exception:
             pass
         path, a, r = diff

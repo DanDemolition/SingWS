@@ -71,6 +71,13 @@ class SongEndDrive(unittest.TestCase):
             cls._main = base.load_main_module()
         return cls._main
 
+    def test_a_rule_says_once_that_it_agreed(self):
+        lines = []
+        with mock.patch.object(drive, "_ask", return_value=(True, True)), mock.patch.object(drive, "_agreed_ops", set()):
+            for _ in range(3):
+                drive.decide_visual_end_reached(True, 10.0, 0.9, 11.0, log=lines.append)
+        self.assertEqual(lines, ["[SONGEND-DRIVE] decision=visual_end_reached first_agreement disagreement=0"])
+
     def test_floors_agree_use_rust_and_a_difference_keeps_python(self):
         with mock.patch.object(drive, "_ask", return_value=(256_760_000_000, True)):
             self.assertEqual(drive.decide_effective_duration(256_760_000_000, 234_250_000_000, 256.76), 256_760_000_000)

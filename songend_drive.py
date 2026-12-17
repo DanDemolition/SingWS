@@ -76,6 +76,16 @@ def decide_prestart(python_due: bool, remaining_ns: int, lead_s: float, crossfad
     return due, disagreed, owner
 
 
+_agreed_ops: set = set()
+
+
+def _agreed(op: str, log) -> None:
+    """One line the first time a rule agrees: agreement is otherwise silent, so the proof tool (tools/proof_steps.py) could not tell a proven rule from one never run."""
+    if log and op not in _agreed_ops:
+        _agreed_ops.add(op)
+        log(f"[{TAG}] decision={op} first_agreement disagreement=0")
+
+
 def _ask(request: dict):
     """One JSON question to Rust: the answer's "v" and True, or (None, False) when Rust could not answer."""
     lib = _library()
@@ -105,6 +115,7 @@ def decide_effective_duration(python_value, dur_ns, audio_s: float, log=None):
         if log:
             log(f"[{TAG}] decision=effective_duration python={python_value} rust={rust} selected={python_value} owner=python-fallback disagreement=1")
         return python_value
+    _agreed("effective_duration", log)
     return python_value if rust is None else int(rust)
 
 
@@ -122,6 +133,7 @@ def decide_audio_end(python_value, duration: float, trailing: float, runs_to_end
         if log:
             log(f"[{TAG}] decision=audio_end python={python_value} rust={rust} selected={python_value} owner=python-fallback disagreement=1")
         return python_value
+    _agreed("audio_end", log)
     return python_value if rust is None else float(rust)
 
 
@@ -139,6 +151,7 @@ def _decide_bool(op: str, python_value: bool, request: dict, log=None) -> bool:
         if log:
             log(f"[{TAG}] decision={op} python={int(bool(python_value))} rust={int(rust)} selected={int(bool(python_value))} owner=python-fallback disagreement=1")
         return bool(python_value)
+    _agreed(op, log)
     return rust
 
 
@@ -184,6 +197,7 @@ def _decide_float(op: str, python_value: float, request: dict, log=None) -> floa
         if log:
             log(f"[{TAG}] decision={op} python={python_value} rust={rust} selected={python_value} owner=python-fallback disagreement=1")
         return python_value
+    _agreed(op, log)
     return float(rust)
 
 
@@ -218,6 +232,7 @@ def _decide_step(op: str, python_value: dict, request: dict, log=None) -> dict:
         if log:
             log(f"[{TAG}] decision={op} python={python_value} rust={rust} selected=python owner=python-fallback disagreement=1")
         return python_value
+    _agreed(op, log)
     return rust
 
 
@@ -258,4 +273,5 @@ def decide_auto_advance(python_value: str, ended, current, pending_token, next_i
         if log:
             log(f"[{TAG}] decision=auto_advance python={python_value} rust={rust} selected={python_value} owner=python-fallback disagreement=1")
         return python_value
+    _agreed("auto_advance", log)
     return rust

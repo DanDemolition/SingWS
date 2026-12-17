@@ -69,6 +69,13 @@ class GateTests(unittest.TestCase):
                    dict(base, sent=1), dict(base, added_at=4), dict(base, state="active"), dict(base, state="delivered")):
             qss.check_rows([ok])
 
+    def test_background_intake_and_karafun_rows_no_longer_block_the_check(self):
+        rows = [dict(qr._req(1, "Ada", "Queued"), selected_source="karafun"), qr._req(2, "Bo", "Being added"), dict(qr._req(3, "Cy", "New KaraFun"), selected_version="KaraFun"),
+                dict(qr._req(4, "Di", "Done"), state="completed", selected_source="karafun"), qr._req(5, "Ed", "Plain")]
+        kept = qss.comparable_rows(rows, queued={1}, inflight={2})
+        self.assertEqual([r["request_id"] for r in kept], [1, 4, 5])
+        qss.check_rows(kept)
+
     def test_differences_never_show_values(self):
         d = qss.first_difference({"queue": [{"name": "Secret Name"}]}, {"queue": [{"name": "Other"}]})
         self.assertNotIn("Secret", json.dumps(d))
@@ -182,6 +189,27 @@ class LiveCheckTests(unittest.TestCase):
         self.assertIn("not checked so far: rows: duet=", lines[0])
         self.assertNotIn("Ada", lines[0])
         qss._skip_counts.clear()
+
+    def test_the_live_app_with_background_intake_is_checked(self):
+        with _Env():
+            log = []
+            world = qr.World()
+            self.reconcile_checked(world, [qr._req(1, "Ada", "Alpha")], log)
+            app = world.app
+
+            def start(req):
+                app.__dict__.setdefault("_remote_request_intake_inflight", set()).add(int(req["request_id"]))
+                return True
+
+            app._should_async_remote_request_intake = lambda: True
+            app._start_remote_request_intake_worker = start
+            rows = [qr._req(1, "Ada", "Alpha"), qr._req(2, "Bob", "Bravo"), dict(qr._req(3, "Cy", "Charlie"), selected_source="karafun")]
+            for _ in range(2):   # the second poll sees the requests still being added
+                rec = qss.begin(app, rows, now=world.clock + 1.0, force=True)
+                self.assertIsNotNone(rec)
+                app._reconcile_remote_requests.__wrapped__(app, rows) if hasattr(app._reconcile_remote_requests, "__wrapped__") else app._reconcile_remote_requests(rows)
+                qss.finish(rec, app, log.append, wait=True)
+            self.assertFalse([l for l in log if "MISMATCH" in l or "skipped" in l], log)
 
     def test_first_clean_check_is_announced_once(self):
         with _Env():
