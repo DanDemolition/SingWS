@@ -24124,8 +24124,8 @@ class KaraokeApp(QWidget):
         self.karaoke_tempo_value_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.karaoke_key_value_label.setFixedSize(42, 29)
         self.karaoke_key_value_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.karaoke_tempo_label.setFixedWidth(50)
-        self.karaoke_key_label.setFixedWidth(50)
+        self.karaoke_tempo_label.setFixedWidth(62)     # "TEMPO" in spaced capitals needs more than 50 px ("TEMPC")
+        self.karaoke_key_label.setFixedWidth(62)
         self.karaoke_tempo_label.setStyleSheet(text_css("label", "text_muted"))
         value_css = SINGWS_THEME.value_chip_css() if SINGWS_THEME is not None else f"QLabel {{ color:{_v('text_bright')}; background-color:rgba(255,255,255,0.055); border:1px solid rgba(255,255,255,0.048); border-radius:8px; font-size:13px; font-weight:800; }}"
         self.karaoke_tempo_value_label.setStyleSheet(value_css)
@@ -25021,6 +25021,7 @@ class KaraokeApp(QWidget):
         self.bg_main_title_label.setWordWrap(False)
         self.bg_main_title_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         text_col.addWidget(self.bg_main_title_label)
+        self.bg_main_title_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)   # its real width, so long text gets an ellipsis
 
         self.bg_main_artist_label = QLabel("")
         self.bg_main_artist_label.setStyleSheet(text_css("caption", "text_muted"))
@@ -26205,8 +26206,9 @@ class KaraokeApp(QWidget):
         # ---- one column builder, reused for Karaoke and BGM ----
         def build_column(title: str, eq, settings_key: str, enabled_key: str) -> QFrame:
             card = QFrame()
+            card.setObjectName("eqCard")     # by name: a bare QFrame rule also pads every QLabel inside and clipped the band numbers
             card.setStyleSheet(
-                "QFrame { background: rgba(5,9,18,0.46); border: 1px solid "
+                "QFrame#eqCard { background: rgba(5,9,18,0.46); border: 1px solid "
                 "rgba(255,255,255,0.06); border-radius: 8px; padding: 6px; }"
             )
             col = QVBoxLayout(card)
@@ -27888,8 +27890,8 @@ class KaraokeApp(QWidget):
             f.setPixelSize(base)
             f.setWeight(QFont.Weight.ExtraBold)
             adv = QFontMetrics(f).horizontalAdvance(text)
-            if adv > w - 4:
-                size = max(20, int(base * (w - 4) / max(1, adv)))
+            if adv > w - 10:
+                size = max(20, int(base * (w - 10) / max(1, adv)))
         _set_css(lab, text_css("display", "text_bright", f"font-size:{size}px;") if size != base else base_css)
 
     def _elide_hero_subtitle(self):
@@ -27966,8 +27968,19 @@ class KaraokeApp(QWidget):
                     self.hero_chip_format.setVisible(need <= room)
                 except Exception:
                     pass
+            # The level bars give way when the card is too narrow for them and the name (the name was cut to "Test Si").
+            if self._ui_redesign_on():
+                side = 150 if self.rotation_hero_card.width() >= 420 else 110     # a smaller record on a narrow card
+                if self.rotation_summary_art.width() != side:
+                    self.rotation_summary_art.setFixedSize(side, side)
+            room = self.rotation_hero_card.width() - self.rotation_summary_art.width() - 60
+            self.rotation_summary_meter.setVisible(room - 180 >= 220)
             self._elide_hero_subtitle()
             self._fit_hero_title()
+            width = self.bg_main_title_label.width()
+            if width != getattr(self, "_bg_main_text_width", None):      # the mini player resized: cut its text to fit again
+                self._bg_main_text_width = width
+                self._render_bg_main_text()
             self.hero_btn_pause.setText("Resume" if self._is_karaoke_paused() else "Pause")
             try:
                 def _mss(v):
@@ -35842,7 +35855,7 @@ class KaraokeApp(QWidget):
             step_size = QSize(34, 28) if compact else QSize(40, 29)
             tempo_value_size = QSize(54, 28) if compact else QSize(62, 29)
             key_value_size = QSize(36, 28) if compact else QSize(42, 29)
-            label_width = 42 if compact else 50
+            label_width = 62
             global_size = QSize(72, 28) if compact else QSize(82, 30)
             for b in (
                 getattr(self, "play_next", None),
@@ -53728,6 +53741,9 @@ class KaraokeApp(QWidget):
             button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         layout.addLayout(buttons)
         layout.addLayout(lower_buttons)
+        for button in (add_button, rescan_button, rescan_all_button, full_rescan_button, remove_button, cancel_scan_button, close_button):
+            button.ensurePolished()      # the theme's min-width is applied on polish and would otherwise let a small window squeeze the label
+            button.setMinimumWidth(button.sizeHint().width())
 
         def selected_id():
             item = location_list.currentItem()
@@ -61940,6 +61956,9 @@ class KaraokeApp(QWidget):
         use_btn = buttons.addButton("Always Use This Version", QDialogButtonBox.ButtonRole.AcceptRole)
         clear_btn = buttons.addButton("Clear Preference", QDialogButtonBox.ButtonRole.DestructiveRole)
         v.addWidget(buttons)
+        for button in (use_btn, clear_btn):
+            button.ensurePolished()
+            button.setMinimumWidth(button.sizeHint().width())
 
         def refresh():
             versions.clear()
