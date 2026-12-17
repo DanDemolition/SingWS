@@ -30856,6 +30856,18 @@ class KaraokeApp(QWidget):
         except Exception:
             pass
 
+    @staticmethod
+    def _memory_too_tight_for_full_gc() -> str:
+        """Why a full collection would have to page memory back in from swap, or "" when it is safe."""
+        try:
+            rss = psutil.Process().memory_info().rss / 1e9
+            swap = psutil.swap_memory().used / 1e9
+        except Exception:
+            return ""
+        if rss > 3.0 or (rss > 2.0 and swap > 0.5):
+            return f"rss={rss:.1f}GB swap={swap:.1f}GB"
+        return ""
+
     def _run_idle_full_gc(self):
         """Collect generation 2 only when no playback transition is active."""
         self._idle_full_gc_pending = False
@@ -30873,6 +30885,12 @@ class KaraokeApp(QWidget):
             return
         try:
             import gc as _gc
+            tight = self._memory_too_tight_for_full_gc()
+            if tight:
+                # James, 1.0.4.x: at 4.3 GB and swapping this collection held the screen for 24 s. Python's own collector still runs.
+                self._last_full_gc_ts = time.monotonic()
+                _diag(f"[PERF-DIAG] ui_idle_gc_full skipped: {tight}")
+                return
             started = time.perf_counter()
             _gc.collect()
             self._last_full_gc_ts = time.monotonic()

@@ -98,5 +98,24 @@ class SongEndCollectionTests(unittest.TestCase):
         self.assertIn("[PERF-DIAG] ui_idle_gc_full", self.idle_gc())
 
 
+class NoFullCollectionWhileSwapping(unittest.TestCase):
+    def reason(self, rss_gb, swap_gb):
+        start = SOURCE.index("    def _memory_too_tight_for_full_gc(")
+        body = SOURCE[start:SOURCE.index("    def _run_idle_full_gc(", start)]
+        ns = {}
+        ns["psutil"] = type("P", (), {
+            "Process": staticmethod(lambda: type("Q", (), {"memory_info": lambda self: type("M", (), {"rss": rss_gb * 1e9})})()),
+            "swap_memory": staticmethod(lambda: type("S", (), {"used": swap_gb * 1e9})),
+        })
+        exec("\n".join(line[4:] for line in body.splitlines()), ns)
+        return ns["_memory_too_tight_for_full_gc"]()
+
+    def test_skips_only_when_memory_is_large_or_swapping(self):
+        self.assertEqual(self.reason(1.5, 0.9), "")
+        self.assertEqual(self.reason(2.4, 0.0), "")
+        self.assertIn("rss=4.3GB", self.reason(4.3, 0.9))
+        self.assertIn("swap=0.9GB", self.reason(2.4, 0.9))
+
+
 if __name__ == "__main__":
     unittest.main()
