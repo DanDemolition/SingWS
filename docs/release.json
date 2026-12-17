@@ -9,15 +9,15 @@
       "label": "Apple Silicon Mac",
       "filename": "SingWS-1.0.5.1-arm64-installer.dmg",
       "url": "https://github.com/DanDemolition/SingWS/releases/latest/download/SingWS-1.0.5.1-arm64-installer.dmg",
-      "size": "148 MB",
-      "sha256": "7138bd8eed5ff06509c8f8f0b1321fff8df31e3554c544368bbc831c34880e58"
+      "size": "147 MB",
+      "sha256": "573104704665beb4f41b53f6200a36b432ef26142b335e591902eae164f36820"
     },
     "mac_x86_64": {
       "label": "Intel Mac (macOS 12.3+)",
       "filename": "SingWS-1.0.5.1-x86_64-installer.dmg",
       "url": "https://github.com/DanDemolition/SingWS/releases/latest/download/SingWS-1.0.5.1-x86_64-installer.dmg",
       "size": "172 MB",
-      "sha256": "7841de0ceafff1ad2beddcff8b4521ee1383bd4ec903aa40b3de8c8b36a37677"
+      "sha256": "f62bad71a0c7d4ee6251cf95d9cc195a321b3b1f7ff3121365ea55d71f31c569"
     }
   }
 }
