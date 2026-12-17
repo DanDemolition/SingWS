@@ -27,10 +27,6 @@ class RotationRailScrollTests(unittest.TestCase):
         from PyQt6.QtQuick import QQuickView
         from PyQt6.QtCore import QUrl
         cls.app = QApplication.instance() or QApplication([])
-        # Queued calls left by earlier tests (their objects are gone) used to be delivered by this file's first processEvents and
-        # segfaulted the whole run now and then (2026-12-17, three runs). Drop them; the culprit test is not yet identified.
-        from PyQt6.QtCore import QCoreApplication, QEvent
-        QCoreApplication.removePostedEvents(None, QEvent.Type.MetaCall.value)
         spec = importlib.util.spec_from_file_location("singws_main_for_rail", os.path.join(HERE, "0.2.18.1.py"))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
