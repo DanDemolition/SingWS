@@ -303,6 +303,49 @@ class ResyncLogTests(unittest.TestCase):
         self.assertEqual(lines, [])
 
 
+
+class PictureEndsBeforeTheSound(unittest.TestCase):
+    """2026-12-14: mpv hit end of file at 180 s on a damaged MP3 while the Rust voice had sound to 186 s; the singer was cut off."""
+
+    def running(self, position, duration):
+        voice = FakeVoice()
+        voice.pos, voice.finished = position, False
+        voice.duration_seconds = lambda: duration
+        voice.is_finished = lambda: voice.finished
+        voice.free_run = lambda: voice.calls.append(("free_run",))
+        t, p = make(voice)
+        t.start(0.0)
+        t._voice_phase = "running"
+        ended = []
+        t.ended.connect(lambda: ended.append(1))
+        p.at_end, p.pos_ms, p.playing = True, int(position * 1000), False
+        return t, voice, ended
+
+    def test_the_song_plays_on_and_ends_when_the_voice_does(self):
+        t, voice, ended = self.running(180.3, 189.9)
+        t._poll()
+        self.assertEqual(ended, [])
+        voice.pos = 184.0
+        t._poll()
+        self.assertEqual((ended, t.query_times_ns()), ([], (200_000_000_000, 184_000_000_000)))
+        self.assertIs(t.engine_at_end(), False)
+        voice.finished = True
+        t._poll(); t._poll()
+        self.assertEqual(ended, [1])
+        self.assertIn(("stop",), voice.calls)
+
+    def test_nothing_changes_when_the_two_end_together(self):
+        t, voice, ended = self.running(189.5, 189.9)
+        t._poll()
+        self.assertEqual(ended, [1])
+
+    def test_a_stuck_voice_cannot_hang_the_song(self):
+        t, voice, ended = self.running(180.3, 189.9)
+        t._poll()
+        t.TAIL_STUCK_S = -1.0
+        t._poll()
+        self.assertEqual(ended, [1])
+
 if __name__ == "__main__":
     unittest.main()
 

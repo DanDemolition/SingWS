@@ -1,6 +1,6 @@
 # SingWS handoff
 
-**2026-12-16.** Rust takeovers, on by default: `plan_drive`, `queue_drive`, `store_drive`, `wire_drive` (each `false` = back to Python). Replace Track lists the preferred version first. Old KaraFun player NOT removed (the Rust host subclasses it). Open: song-end cut-off when mpv reaches end of file before the Rust audio does ("The Chair", 2026-12-14 show log).
+**2026-12-16.** Rust takeovers, on by default: `plan_drive`, `queue_drive`, `store_drive`, `wire_drive` (each `false` = back to Python). Replace Track lists the preferred version first. Old KaraFun player NOT removed (the Rust host subclasses it). Fixed: a song no longer ends when mpv reaches end of file while the Rust audio still has sound ("The Chair", 2026-12-14 show log).
 
 **2026-12-13 (1.0.5.0, RELEASED 2026-12-13).** Same code as 1.0.4.11, renumbered at the operator's request.
 
