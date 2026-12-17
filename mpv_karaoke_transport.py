@@ -65,6 +65,40 @@ class MpvKaraokeTransport(QObject):
 
     started = pyqtSignal()
     ended = pyqtSignal()
+
+    # The picture stopping is not the song ending: a damaged spot in an MP3 can end mpv while the Rust voice still has seconds of sound.
+    TAIL_MIN_S = 2.0          # less than this left and the end is taken as before
+    TAIL_STUCK_S = 3.0        # a voice that stops moving this long (not paused) ends the song anyway
+    _voice_tail = False       # the picture has ended and the voice is playing the rest; it is the clock until it finishes
+    _tail_seen = (0.0, 0.0)   # (voice position, when it last moved)
+
+    def _start_voice_tail(self) -> bool:
+        voice = self._voice
+        if voice is None or self._voice_phase != "running" or self._user_paused:
+            return False
+        try:
+            position, duration = float(voice.position_seconds()), float(voice.duration_seconds())
+            if voice.is_finished() or duration - position < self.TAIL_MIN_S:
+                return False
+            voice.free_run()
+            voice.play()
+        except Exception:
+            return False
+        self._voice_tail = True
+        self._tail_seen = (position, time.monotonic())
+        self._voice_log(f"[KARAOKE-RUST] the picture ended at {position:.1f}s but the sound runs to {duration:.1f}s: playing the rest")
+        return True
+
+    def _voice_tail_done(self) -> bool:
+        try:
+            if self._voice.is_finished():
+                return True
+            position, now = float(self._voice.position_seconds()), time.monotonic()
+            if self._user_paused or position > self._tail_seen[0] + 0.01:
+                self._tail_seen = (position, now)
+            return now - self._tail_seen[1] > self.TAIL_STUCK_S
+        except Exception:
+            return True
     playback_hung = pyqtSignal()
     visual_stalled = pyqtSignal(str, int)
 
@@ -95,6 +129,7 @@ class MpvKaraokeTransport(QObject):
         self._stopped = False
         self._started_emitted = False
         self._ended_emitted = False
+        self._voice_tail = False
         self._playing_polls_without_visual = 0
         self._visual_stall_emitted = False
         self._loop = None
@@ -234,12 +269,14 @@ class MpvKaraokeTransport(QObject):
         self._stopped = False
         self._started_emitted = False
         self._ended_emitted = False
+        self._voice_tail = False
         self._playing_polls_without_visual = 0
         self._visual_stall_emitted = False
         self._timer.start()
 
     def stop(self):
         self._stopped = True
+        self._voice_tail = False
         self._timer.stop()
         self._vtimer.stop()
         self._voice_phase = ""
@@ -251,6 +288,7 @@ class MpvKaraokeTransport(QObject):
         self.plugin.stopMedia()
 
     def seek(self, seconds: float):
+        self._voice_tail = False      # a seek goes back to the picture as the clock
         asked = max(0.0, float(seconds))
         target, zone = cdg_seek_guard.clamp_seek_zone(getattr(self, "_cdg_zones", None), asked)
         self._log_seek_guard("seek", asked, target, zone)
@@ -283,6 +321,9 @@ class MpvKaraokeTransport(QObject):
 
     def resume(self):
         self._user_paused = False
+        if self._voice_tail:
+            self._voice.play()
+            return
         if self._voice is not None and self._voice_phase == "running":
             try:
                 self._voice.play()
@@ -293,6 +334,8 @@ class MpvKaraokeTransport(QObject):
         self.plugin.playMedia()
 
     def is_paused(self) -> bool:
+        if self._voice_tail:
+            return bool(self._user_paused)
         # A coordinated seek pauses the audible engine while the video
         # followers catch up. That is not a user-visible pause state.
         try:
@@ -305,11 +348,16 @@ class MpvKaraokeTransport(QObject):
         return not bool(self.plugin.isPlaying())
 
     def position_seconds(self) -> float:
+        if self._voice_tail:
+            return max(0.0, float(self._voice.position_seconds()))
         return max(0.0, float(self.plugin.positionMs()) / 1000.0)
 
     def query_times_ns(self):
         duration = int(self.plugin.durationMs())
         position = int(self.plugin.positionMs())
+        if self._voice_tail:
+            duration = max(duration, int(self._voice.duration_seconds() * 1000.0))
+            position = int(self._voice.position_seconds() * 1000.0)
         return (
             duration * 1_000_000 if duration > 0 else None,
             position * 1_000_000 if position >= 0 else None,
@@ -323,6 +371,8 @@ class MpvKaraokeTransport(QObject):
         song whose audio was still playing. Returns None if the plugin cannot
         answer, which the host reads as "unknown, use the old behaviour".
         """
+        if self._voice_tail:
+            return False
         try:
             fn = getattr(self.plugin, "atEnd", None)
             return bool(fn()) if callable(fn) else None
@@ -546,7 +596,8 @@ class MpvKaraokeTransport(QObject):
     def _poll(self):
         if self._stopped:
             return
-        self._voice_follow()
+        if not self._voice_tail:
+            self._voice_follow()
         if self._loop is not None and self.position_seconds() >= self._loop[1]:
             self.seek(self._loop[0])
         visuals_ready = True
@@ -587,7 +638,11 @@ class MpvKaraokeTransport(QObject):
         ):
             self._visual_stall_emitted = True
             self.visual_stalled.emit(self.video_path, int(self.plugin.positionMs()))
-        if not self._ended_emitted and self.plugin.atEnd():
+        if self._voice_tail:
+            at_end = self._voice_tail_done()
+        else:
+            at_end = bool(self.plugin.atEnd()) and not (not self._ended_emitted and self._start_voice_tail())
+        if not self._ended_emitted and at_end:
             self._ended_emitted = True
             self._timer.stop()
             self._vtimer.stop()
