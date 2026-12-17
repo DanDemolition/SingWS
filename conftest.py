@@ -6,18 +6,3 @@ Tests that genuinely need a working timer take the real one from here for their 
 from PyQt6.QtCore import QTimer
 
 REAL_SINGLE_SHOT = QTimer.singleShot
-
-
-# Queued slot calls a test leaves behind target objects that are gone by the time a later test pumps events: the whole run segfaulted there
-# now and then (2026-12-17). Drop them after every test.
-import sys  # noqa: E402
-
-import pytest  # noqa: E402
-
-
-@pytest.fixture(autouse=True)
-def _drop_leftover_queued_calls():
-    yield
-    core = sys.modules.get("PyQt6.QtCore")
-    if core is not None and core.QCoreApplication.instance() is not None:
-        core.QCoreApplication.removePostedEvents(None, core.QEvent.Type.MetaCall.value)
