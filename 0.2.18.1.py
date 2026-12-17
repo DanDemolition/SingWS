@@ -13183,6 +13183,15 @@ class SingWSLogger:
                     f.write(''.join(traceback.format_stack(limit=25)))
                     f.write(f"  args={getattr(exc_value, 'args', None)!r}\n")
                     f.write(f"  cause={exc_value.__cause__!r} context={exc_value.__context__!r}\n")
+                    # James, 2026-12-16: the error names no function, so list every live one that takes _path.
+                    try:
+                        import gc as _gc_probe
+                        import types as _types_probe
+                        for _fn in _gc_probe.get_objects():
+                            if isinstance(_fn, _types_probe.FunctionType) and "_path" in _fn.__code__.co_varnames[:_fn.__code__.co_argcount]:
+                                f.write(f"  takes _path: {_fn.__qualname__!r} {_fn.__code__.co_filename}:{_fn.__code__.co_firstlineno} defaults={len(_fn.__defaults__ or ())}\n")
+                    except Exception:
+                        pass
                     for _tid, _fr in sys._current_frames().items():
                         f.write(f"  thread {_tid}:\n")
                         f.write(''.join(traceback.format_stack(_fr, limit=8)))
