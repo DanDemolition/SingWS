@@ -1,5 +1,7 @@
 # SingWS handoff
 
+**2026-12-17 (after 1.0.5.1, rebuilt under the same number, public download not replaced).** Fixes: Replace Track never finishing on a .cdg song, full GC skipped while swapping, cut-off text across windows. Open: intermittent segfault in the full test run (posted Qt event calling a Python slot), 2 of 4 runs; branch `karafun-split` unmerged.
+
 **2026-12-17 (1.0.5.1, RELEASED).** Rust takeovers, preferred version first in Replace Track, song-end cut-off fix. Full suite: 2822 passed, 74 skipped. Branch `karafun-split` (not in this release) removes the unused Python KaraFun code.
 
 **2026-12-16.** Rust takeovers, on by default: `plan_drive`, `queue_drive`, `store_drive`, `wire_drive` (each `false` = back to Python). Replace Track lists the preferred version first. Old KaraFun player NOT removed (the Rust host subclasses it). Fixed: a song no longer ends when mpv reaches end of file while the Rust audio still has sound ("The Chair", 2026-12-14 show log).
