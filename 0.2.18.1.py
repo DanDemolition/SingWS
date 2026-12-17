@@ -53715,12 +53715,19 @@ class KaraokeApp(QWidget):
         remove_button = QPushButton("Remove Selected")
         cancel_scan_button = QPushButton("Cancel Scan")
         close_button = QPushButton("Close")
-        for button in (add_button, rescan_button, rescan_all_button, full_rescan_button, remove_button):
+        # Two rows, each button at its full label width: in one row the themed min-width let Qt squeeze them and cut the labels off.
+        lower_buttons = QHBoxLayout()
+        for button in (add_button, rescan_button, rescan_all_button, full_rescan_button):
             buttons.addWidget(button)
-        buttons.addWidget(cancel_scan_button)
         buttons.addStretch(1)
-        buttons.addWidget(close_button)
+        lower_buttons.addWidget(remove_button)
+        lower_buttons.addWidget(cancel_scan_button)
+        lower_buttons.addStretch(1)
+        lower_buttons.addWidget(close_button)
+        for button in (add_button, rescan_button, rescan_all_button, full_rescan_button, remove_button, cancel_scan_button, close_button):
+            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         layout.addLayout(buttons)
+        layout.addLayout(lower_buttons)
 
         def selected_id():
             item = location_list.currentItem()
