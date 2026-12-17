@@ -31,6 +31,13 @@ class Mp3Pair(unittest.TestCase):
         self.assertLess(body.index("_Mp3PairRelay"), body.index("_replace_queue_song_with_track"))
         self.assertIn("threading.Thread", SRC[SRC.index("class _Mp3PairRelay"):][:900])
 
+    def test_the_answer_from_the_worker_is_used_instead_of_looking_again(self):
+        # 2026-12-16: the callback re-entered apply_choice, which started another lookup, for ever; a .cdg song could never be replaced
+        i = SRC.index("def apply_choice():", SRC.index("def open_replace_track_dialog"))
+        body = SRC[i:i + 2200]
+        self.assertIn('looked_up = path in self.__dict__.get("_mp3_pair_cache", {})', body)
+        self.assertIn('if path.lower().endswith(".cdg") and not looked_up:', body)
+
 
 if __name__ == "__main__":
     unittest.main()

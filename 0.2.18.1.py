@@ -53012,7 +53012,10 @@ class KaraokeApp(QWidget):
                     if not track_id or availability in {"unavailable", "invalid", "removed"}:
                         raise ValueError("This KaraFun result is unavailable or no longer has a valid track ID.")
                 path = str(track.get("path", "") or "").strip()
-                if path.lower().endswith(".cdg") and not search_state.get("pairing"):
+                looked_up = path in self.__dict__.get("_mp3_pair_cache", {})   # done() below calls back here with the answer cached
+                if path.lower().endswith(".cdg") and not looked_up:
+                    if search_state.get("pairing"):
+                        return
                     # Looking for the .mp3 beside a .cdg touches the library volume (1 to 3 s on the Intel show Mac's external drive): do it off the GUI thread.
                     search_state["pairing"] = True
                     replace_btn.setEnabled(False)
