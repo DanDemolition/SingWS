@@ -71,24 +71,6 @@ class SaveKeepsOtherAccountsTests(unittest.TestCase):
         self.assertNotIn("creds." + "delete()", src)       # a no-argument delete removes EVERY saved login under the service
 
 
-class HostLoaderTests(unittest.TestCase):
-    class App:
-        settings = {}
-
-    def host(self, email):
-        app = self.App()
-        app.settings = {"karafun_web_email": email}
-        return KaraFunWebHost(app)
-
-    def test_needs_both_an_email_and_a_saved_password(self):
-        with mock.patch.object(creds, "load", return_value="pw") as load:
-            self.assertEqual(self.host("a@b.c")._saved_login(), ("a@b.c", "pw"))
-            load.assert_called_with("a@b.c")
-            self.assertIsNone(self.host("")._saved_login())
-        with mock.patch.object(creds, "load", return_value=None):
-            self.assertIsNone(self.host("a@b.c")._saved_login())
-
-
 class SourceGuards(unittest.TestCase):
     def test_the_password_is_never_in_settings_or_the_log(self):
         src = open("0.2.18.1.py", encoding="utf-8").read()

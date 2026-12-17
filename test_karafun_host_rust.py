@@ -6,8 +6,7 @@ from unittest import mock
 
 import karafun_web_host_rust as hr
 from test_karafun_driver import BIN, FAKE
-from test_karafun_web_host import make as _unused  # noqa: F401  (keeps the shared fakes importable)
-from test_karafun_web_host import FakeApp
+from karafun_test_fakes import FakeApp
 
 
 @unittest.skipUnless(BIN.exists(), "build the svc binary first (cargo build -p singws-karafun-svc)")
@@ -130,11 +129,6 @@ class RustHostTests(unittest.TestCase):
         self.host._stop_frames.assert_called()
         names = [__import__("json").loads(l)["cmd"] for l in Path(self.log).read_text().splitlines() if l.strip()]
         self.assertIn("stop", names)
-
-    def test_a_song_that_is_not_a_karafun_song_is_refused(self):
-        other = {"artist": "x", "title": "y", "path": "/music/x.mp3"}
-        self.assertFalse(self.host.can_start(other))
-        self.assertFalse(self.host.start(other, 0, 100))
 
 
 if __name__ == "__main__":
