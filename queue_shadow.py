@@ -66,7 +66,9 @@ class QueueShadow:
             if not self.available:
                 return None
             expected = BRANCHES[branch]
+            self.last_answer = None
             got = self.admit(tombstone_title, id_removed, terminal_title, row_title)
+            self.last_answer = got
             if got is None:
                 return None
             self.checks += 1

@@ -185,20 +185,15 @@ class WiringTests(unittest.TestCase):
     def setUpClass(cls):
         cls.src = Path(__file__).with_name("0.2.18.1.py").read_text(encoding="utf-8")
 
-    def test_off_by_default_and_log_only(self):
-        self.assertIn('"queue_shadow": True', self.src)
-        start = self.src.index("def _queue_shadow_check")
-        block = self.src[start:start + 700]
-        self.assertIn("except Exception:", block)
-        self.assertNotIn("return sh.admit", block)  # the Rust answer is never returned to the decision
+    def test_rust_decides_admission_and_python_only_when_it_cannot(self):
+        self.assertIn('"queue_drive": True', self.src)
+        block = self.src[self.src.index("def _queue_admit"):][:900]
+        self.assertIn('startswith("Accept")', block)
+        self.assertIn("return bool(python_accepts)", block)
 
-    def test_all_four_branches_are_hooked_before_their_side_effects(self):
-        for branch, anchor in (("id_reuse", "self._drop_remote_request_tombstone(request_id, reason=\"id_reuse_confirmed\")"),
-                               ("tombstone", "if request_id not in logged_tombstone_repush:"),
-                               ("terminal_reuse", "removed_ids.discard(request_id)"),
-                               ("terminal_stale", "if request_id not in logged_tombstone_repush:")):
-            hook = f'self._queue_shadow_check("{branch}"'
-            self.assertIn(hook, self.src)
+    def test_all_four_branches_ask_before_their_side_effects(self):
+        for hook, anchor in (('"id_reuse" if reused else "tombstone"', 'self._drop_remote_request_tombstone(request_id, reason="id_reuse_confirmed")'),
+                             ('"terminal_reuse" if reused else "terminal_stale"', "removed_ids.discard(request_id)")):
             self.assertLess(self.src.index(hook), self.src.index(anchor, self.src.index(hook)))
 
     def test_specs_bundle_the_module(self):

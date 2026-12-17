@@ -83,6 +83,24 @@ class PlanShadow:
             self._say(f"summary checks={self.checks} mismatches={self.mismatches}")
         return agree
 
+    def drive_window(self, record, duration, py_result):
+        """Rust's window when it answers, Python's otherwise. A difference is logged and Rust's answer is used."""
+        try:
+            out = self._call({"op": "window", "record": self._record_dict(record), "duration": duration})
+            return py_result if out is None else (out["start"], out["end"])
+        except Exception as exc:
+            self._say(f"drive_window error: {exc!r}")
+            return py_result
+
+    def drive_crossfade(self, record, default_seconds, py_result):
+        """Rust's (seconds, reason) when it answers, Python's otherwise."""
+        try:
+            out = self._call({"op": "crossfade", "record": self._record_dict(record), "default_seconds": default_seconds})
+            return py_result if out is None else (out["seconds"], out["reason"])
+        except Exception as exc:
+            self._say(f"drive_crossfade error: {exc!r}")
+            return py_result
+
     def check_window(self, record, duration, py_result):
         """Compare ``bgm_audio_window(record, duration)`` with Rust. Never raises; returns agree / None when skipped."""
         try:

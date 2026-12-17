@@ -52,5 +52,22 @@ class VersionPrefs(unittest.TestCase):
             self.assertIs(rust, python, (artist, title))
 
 
+class ReplaceTrackOrderTests(unittest.TestCase):
+    def test_preferred_versions_are_listed_first(self):
+        import tempfile, types
+        from tools.queue_event_replay import load_app_module
+        app = load_app_module()
+        cls = next(c for c in vars(app).values() if isinstance(c, type) and "_order_preferred_first" in vars(c))
+        with tempfile.TemporaryDirectory() as d:
+            prefs = svp.VersionPreferences(os.path.join(d, "p.json"))
+            prefs.set([("Abba", "Fernando")], "/b.zip")
+            prefs.set([("Cher", "Believe")], "/d.zip")
+            host = types.SimpleNamespace(_version_prefs=lambda: prefs)
+            rows = [{"artist": "Abba", "title": "Fernando", "path": "/a.zip"}, {"artist": "Cher", "title": "Believe", "path": "/d.zip"}, {"artist": "Abba", "title": "Fernando", "path": "/b.zip"}]
+            ordered, marked = cls._order_preferred_first(host, rows, "Abba", "Fernando")
+            self.assertEqual([t["path"] for t in ordered], ["/b.zip", "/d.zip", "/a.zip"])
+            self.assertEqual(marked, {"/b.zip", "/d.zip"})
+
+
 if __name__ == "__main__":
     unittest.main()

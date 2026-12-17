@@ -3764,6 +3764,14 @@ def _atomic_write_text(path: Path, payload: str, durable: bool = True) -> None:
 
     Temp file in the same directory -> flush data to the drive -> rename over the destination -> flush the directory. Raises on any
     failure (including a real I/O error from the flush) with the destination untouched and the temp file removed."""
+    if globals().get("_STORE_DRIVE_ON"):
+        try:
+            import rust_takeover
+            if rust_takeover.store_write(str(path), payload, durable and _DURABLE_JSON_WRITES):
+                _store_shadow_submit(path.name, payload)
+                return
+        except Exception:
+            pass
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     try:
@@ -4565,6 +4573,10 @@ DEFAULTS = {
     # package gate passes. The karaoke effective-end rule runs only in the offline analysis worker and is covered by
     # tools/plan_parity.py, not by this live shadow.
     "plan_shadow": True,
+    "plan_drive": True,    # Rust decides the background-music window and crossfade (rust takeover); Python only when Rust cannot answer
+    "queue_drive": True,   # Rust decides whether a server row may re-enter the queue
+    "store_drive": True,   # Rust writes the JSON stores
+    "wire_drive": True,    # Rust sends the plain server requests (set false to go back to Python)
     # Stage A5 shadow: at each point where play_next_file commits to a start route (external KaraFun, refusal, ZIP preparation, mp4, mp3, MP3+G, CDG+MP3) compare it with
     # the Rust singws-start rules and LOG disagreements only; the app's own route is always used and nothing extra is read from disk.
     "start_shadow": True,
@@ -6166,6 +6178,8 @@ class BackgroundMusicPlayer(QObject):
             shadow = _plan_shadow_for(settings)
             if shadow is not None:
                 shadow.check_window(record, window_duration, result)
+                if settings.get("plan_drive", True):
+                    result = shadow.drive_window(record, window_duration, result)
         except Exception:
             pass
         return result
@@ -6303,6 +6317,8 @@ class BackgroundMusicPlayer(QObject):
                 shadow = _plan_shadow_for(settings)
                 if shadow is not None:
                     shadow.check_crossfade(record, configured / 1000.0, (seconds, reason))
+                    if settings.get("plan_drive", True):
+                        seconds, reason = shadow.drive_crossfade(record, configured / 1000.0, (seconds, reason))
             except Exception:
                 pass
             return int(round(seconds * 1000.0)), reason
@@ -23302,6 +23318,13 @@ class KaraokeApp(QWidget):
         # The background player was built above, before these settings existed, so its EQ / master-chain / counter attach saw nothing.
         # Redo it once the window has finished initialising (the event loop's first turn), so the chain is live from launch.
         QTimer.singleShot(0, self._attach_bgm_chain_after_init)
+        try:
+            if self.settings.get("wire_drive", True):
+                import rust_takeover
+                requests.set_sender(rust_takeover.http_send)
+                _diag(f"[WIRE-DRIVE] enabled available={int(rust_takeover.available())}")
+        except Exception as e:
+            _diag(f"[WIRE-DRIVE] not installed: {e}")
         _configure_show_transitions(self.settings)          # read once here: the Quick transition views are created below
         # Must land before VideoWindow is built: the ticker and show-VFX
         # backends are chosen once, at construction. Like the playback engine,
@@ -40279,6 +40302,7 @@ class KaraokeApp(QWidget):
             pass
         try:
             globals()["_STORE_SHADOW_ON"] = bool(loaded.get("store_shadow", False))
+            globals()["_STORE_DRIVE_ON"] = bool(loaded.get("store_drive", True))
         except Exception:
             pass
         return loaded
@@ -52885,15 +52909,39 @@ class KaraokeApp(QWidget):
             confirm.setText(f"Replace '{old_label}' with '{new_label}'?")
 
         def add_rows(rows):
+            tracks = []
+            for r in rows or []:
+                try:
+                    track = self._track_from_search_row(r)
+                    if str(track.get("path") or "").strip():
+                        tracks.append(track)
+                except Exception:
+                    continue
+            show_tracks(tracks)
+
+        def show_preferred():
+            """Before anything is typed: the preferred version of the song being replaced, when it is a different file."""
+            try:
+                path = self._version_prefs().preferred_path(old_artist, old_title)
+                track = self._find_track_by_path_ci(path) if path and os.path.isfile(path) else None
+                if isinstance(track, dict) and path != self._queue_entry_primary_path(old_entry):
+                    show_tracks([track])
+                    return
+            except Exception:
+                pass
+            results.clear()
+            refresh_confirm()
+
+        def show_tracks(tracks):
+            tracks, preferred = self._order_preferred_first(tracks, old_artist, old_title)
             results.setUpdatesEnabled(False)
             try:
                 results.clear()
-                for r in rows or []:
+                for track in tracks:
                     try:
-                        track = self._track_from_search_row(r)
-                        if not str(track.get("path") or "").strip():
-                            continue
                         _label, tooltip, left, right = self._build_search_row_text(track)
+                        if os.path.normcase(os.path.normpath(str(track.get("path") or ""))) in preferred:
+                            left = f"★ {left}"
                         item = QListWidgetItem(left)
                         item.setData(Qt.ItemDataRole.UserRole, track)
                         self._set_aligned_row_meta(item, left, right)
@@ -52915,8 +52963,7 @@ class KaraokeApp(QWidget):
             if int(job_id) != int(search_state.get("job_id") or 0):
                 return
             if not str(search.text() or "").strip():
-                results.clear()
-                refresh_confirm()
+                show_preferred()
                 return
             add_rows(rows)
 
@@ -52931,8 +52978,7 @@ class KaraokeApp(QWidget):
             # keystroke or the dialog close comes to replace it.
             _retire_search_thread(search_state)
             if not query:
-                results.clear()
-                refresh_confirm()
+                show_preferred()
                 return
             thread = SongSearchThread(
                 job_id,
@@ -53044,6 +53090,7 @@ class KaraokeApp(QWidget):
         except Exception:
             pass
         search.setFocus(Qt.FocusReason.PopupFocusReason)
+        show_preferred()
         dlg.exec()
 
 
@@ -58049,6 +58096,18 @@ class KaraokeApp(QWidget):
         except Exception:
             return None
 
+    def _queue_admit(self, python_accepts: bool, branch, request_id, req, **facts) -> bool:
+        """May this server row re-enter the queue? Rust's answer (setting ``queue_drive``), Python's when Rust cannot answer."""
+        try:
+            self._queue_shadow_check(branch, request_id, req, **facts)
+            if self.settings.get("queue_drive", True):
+                answer = getattr(self._queue_shadow(), "last_answer", None)
+                if answer is not None:
+                    return str(answer).startswith("Accept")
+        except Exception:
+            pass
+        return bool(python_accepts)
+
     def _queue_shadow_check(self, branch, request_id, req, *, tombstone_title=None, id_removed=False, terminal_title=None):
         """Log-only comparison of one poll-row decision with the Rust queue rules. Never raises, never changes the decision."""
         try:
@@ -61252,11 +61311,14 @@ class KaraokeApp(QWidget):
                     terminal_not_present += 1
                 continue
             tombstone = self._remote_request_matches_tombstone(req)
-            if tombstone is not None and self._tombstone_signature_conflicts(tombstone, req):
+            reused = False
+            if tombstone is not None:
+                reused = self._tombstone_signature_conflicts(tombstone, req)
+                reused = self._queue_admit(reused, "id_reuse" if reused else "tombstone", request_id, req, tombstone_title=tombstone.get("title", ""),
+                                           id_removed=request_id in removed_ids)
+            if tombstone is not None and reused:
                 # Confirmed id reuse (clearly a different song): retire the
                 # old tombstone and treat this row as a brand-new request.
-                self._queue_shadow_check("id_reuse", request_id, req, tombstone_title=tombstone.get("title", ""),
-                                         id_removed=request_id in removed_ids)
                 self._drop_remote_request_tombstone(request_id, reason="id_reuse_confirmed")
                 try:
                     removed_ids.discard(request_id)
@@ -61274,8 +61336,6 @@ class KaraokeApp(QWidget):
                 # the host removal is authoritative — keep re-pushing the
                 # removal (the push helper is throttled and skips
                 # already-acknowledged tombstones), but log once per id.
-                self._queue_shadow_check("tombstone", request_id, req, tombstone_title=tombstone.get("title", ""),
-                                         id_removed=request_id in removed_ids)
                 if request_id not in logged_tombstone_repush:
                     logged_tombstone_repush.add(request_id)
                     _diag(
@@ -61304,8 +61364,10 @@ class KaraokeApp(QWidget):
                     )
                 except Exception:
                     terminal_title = ""
-                if terminal_title and self._tombstone_signature_conflicts({"title": terminal_title}, req):
-                    self._queue_shadow_check("terminal_reuse", request_id, req, id_removed=True, terminal_title=terminal_title)
+                reused = bool(terminal_title and self._tombstone_signature_conflicts({"title": terminal_title}, req))
+                reused = self._queue_admit(reused, "terminal_reuse" if reused else "terminal_stale", request_id, req, id_removed=True,
+                                           terminal_title=terminal_title or None)
+                if reused:
                     try:
                         removed_ids.discard(request_id)
                         self._remote_removed_request_ids = removed_ids
@@ -61316,8 +61378,6 @@ class KaraokeApp(QWidget):
                         f"request_id={request_id} old_title={terminal_title!r} new_title={req.get('title', '')!r}"
                     )
                 else:
-                    self._queue_shadow_check("terminal_stale", request_id, req, id_removed=True,
-                                             terminal_title=terminal_title or None)
                     if request_id not in logged_tombstone_repush:
                         logged_tombstone_repush.add(request_id)
                         _diag(
@@ -61794,6 +61854,27 @@ class KaraokeApp(QWidget):
         except Exception as exc:
             logging.info(f"[VERSION-PREF] skipped: {exc!r}")
             return None
+
+    def _order_preferred_first(self, tracks: list, artist: str, title: str):
+        """(tracks with the host's preferred versions first, their normalised paths): the choice for the song being replaced, then any other chosen version."""
+        norm = lambda path: os.path.normcase(os.path.normpath(str(path or "")))
+        try:
+            prefs = self._version_prefs()
+            own = prefs.preferred_path(artist, title)
+            chosen = {}
+            ranked = []
+            for index, track in enumerate(tracks):
+                key = (str(track.get("artist") or ""), str(track.get("title") or ""))
+                if key not in chosen:
+                    chosen[key] = prefs.preferred_path(*key)
+                path = norm(track.get("path"))
+                rank = 0 if own and path == norm(own) else 1 if chosen[key] and path == norm(chosen[key]) else 2
+                ranked.append((rank, index, track))
+            ranked.sort(key=lambda item: item[:2])
+            return [t for _r, _i, t in ranked], {norm(t.get("path")) for r, _i, t in ranked if r < 2}
+        except Exception as exc:
+            logging.info(f"[VERSION-PREF] ordering skipped: {exc!r}")
+            return list(tracks), set()
 
     def open_preferred_version_dialog(self, track: dict):
         """Right-click a library song: pick which of the versions on this Mac to use for it from now on. Artist/title can be edited to catch other spellings."""

@@ -2501,6 +2501,7 @@ dependencies = [
  "serde_json",
  "singws-discbrand",
  "singws-dsp",
+ "singws-http",
  "singws-karafun-svc",
  "singws-mac",
  "singws-phrase",

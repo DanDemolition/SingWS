@@ -604,6 +604,117 @@ pub unsafe extern "C" fn singws_songend_json(request: *const std::os::raw::c_cha
     }
 }
 
+/// Durable atomic write of a store file: temp file in the same folder, flush to the drive, rename, flush the folder. 0 = written; anything else = the
+/// destination is untouched.
+///
+/// # Safety
+/// `path` must be NUL-terminated and `data` readable for `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn singws_store_write(path: *const std::os::raw::c_char, data: *const u8, len: usize, durable: i32) -> i32 {
+    if path.is_null() || data.is_null() {
+        return -1;
+    }
+    let r = catch_unwind(AssertUnwindSafe(|| {
+        let path = unsafe { std::ffi::CStr::from_ptr(path) }.to_str().map_err(|_| ())?;
+        let bytes = unsafe { std::slice::from_raw_parts(data, len) };
+        store_write_file(std::path::Path::new(path), bytes, durable != 0).map_err(|_| ())
+    }));
+    match r {
+        Ok(Ok(())) => 0,
+        _ => -2,
+    }
+}
+
+fn store_write_file(path: &std::path::Path, bytes: &[u8], durable: bool) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let dir = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+    let name = path.file_name().ok_or(std::io::ErrorKind::InvalidInput)?.to_string_lossy();
+    std::fs::create_dir_all(dir)?;
+    let nanos = std::time::UNIX_EPOCH.elapsed().map(|d| d.as_nanos()).unwrap_or(0);
+    let tmp = dir.join(format!(".{name}.{}.{nanos}.tmp", std::process::id()));
+    let result = (|| {
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
+        file.write_all(bytes)?;
+        if durable {
+            file.sync_all()?; // F_FULLFSYNC on macOS
+        }
+        std::fs::rename(&tmp, path)?;
+        if durable {
+            let _ = std::fs::File::open(dir).and_then(|d| d.sync_all());
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// One server request sent by Rust (`singws_http`), certificates from the PEM file at `roots`. Returns a NUL-terminated JSON answer to be released with
+/// `singws_http_free`, or null when nothing was sent.
+///
+/// # Safety
+/// Both arguments must be NUL-terminated strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn singws_http_send_json(request: *const std::os::raw::c_char, roots: *const std::os::raw::c_char) -> *mut std::os::raw::c_char {
+    if request.is_null() || roots.is_null() {
+        return std::ptr::null_mut();
+    }
+    let r = catch_unwind(AssertUnwindSafe(|| {
+        let req = unsafe { std::ffi::CStr::from_ptr(request) }.to_str().ok()?;
+        let roots = unsafe { std::ffi::CStr::from_ptr(roots) }.to_str().ok()?;
+        http_answer(req, roots)
+    }));
+    match r {
+        Ok(Some(answer)) => std::ffi::CString::new(answer).map(std::ffi::CString::into_raw).unwrap_or(std::ptr::null_mut()),
+        _ => std::ptr::null_mut(),
+    }
+}
+
+fn http_answer(request: &str, roots: &str) -> Option<String> {
+    use singws_http::{Client, Gate, HttpError};
+    static CLIENT: std::sync::OnceLock<Option<Client>> = std::sync::OnceLock::new();
+    let client = CLIENT
+        .get_or_init(|| std::fs::read(roots).ok().and_then(|pem| Client::with_roots(std::sync::Arc::new(Gate::default()), &pem).ok()))
+        .as_ref()?;
+    let v: serde_json::Value = serde_json::from_str(request).ok()?;
+    let field = |k: &str| v.get(k).cloned().unwrap_or(serde_json::Value::Null);
+    let req = singws_http::Request {
+        method: v.get("method")?.as_str()?.to_string(),
+        url: v.get("url")?.as_str()?.to_string(),
+        params: field("params"),
+        data: field("data"),
+        json: field("json"),
+        timeout: v.get("timeout")?.as_f64()?,
+    };
+    Some(match client.send(&req) {
+        Ok(r) => serde_json::json!({"status": r.status, "url": r.url, "headers": r.headers.into_iter().collect::<std::collections::HashMap<_, _>>(),
+            "body": r.body.iter().map(|b| format!("{b:02x}")).collect::<String>()}),
+        Err(e) => {
+            let kind = match &e {
+                HttpError::Connect(_) => "connect",
+                HttpError::Timeout(_) => "timeout",
+                HttpError::Other(_) => "other",
+                HttpError::Decline(_) | HttpError::ShuttingDown => "declined",
+            };
+            serde_json::json!({"error": kind, "message": e.to_string()})
+        }
+    }
+    .to_string())
+}
+
+/// Releases a string from `singws_http_send_json`.
+///
+/// # Safety
+/// `answer` must come from `singws_http_send_json` and not have been freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn singws_http_free(answer: *mut std::os::raw::c_char) {
+    if !answer.is_null() {
+        drop(unsafe { std::ffi::CString::from_raw(answer) });
+    }
+}
+
 /// The preferred-version rule (`singws_discbrand::version_pref`).
 ///
 /// # Safety

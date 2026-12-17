@@ -18,6 +18,11 @@ class ShutdownRequests:
         self._closing = False
         self._active = 0
         self._observer = None
+        self._sender = None
+
+    def set_sender(self, sender):
+        """Install (or clear with None) the Rust sender, called as ``sender(module, name, args, kwargs)``: a response, or None to use ``requests``."""
+        self._sender = sender
 
     def set_observer(self, observer):
         """Install (or clear with None) a LOG-ONLY observer, called as ``observer(name, args, kwargs, response)`` after each completed
@@ -37,6 +42,11 @@ class ShutdownRequests:
                 self._active += 1
             streaming = False
             try:
+                sender = self._sender
+                if sender is not None:
+                    sent = sender(module, name, args, kwargs)
+                    if sent is not None:
+                        return sent
                 response = getattr(module, name)(*args, **kwargs)
                 if kwargs.get("stream", False):
                     streaming = True
