@@ -23592,11 +23592,6 @@ class KaraokeApp(QWidget):
             phrase_shadow.configure(bool(self.settings.get("phrase_shadow", True)), _diag)
         except Exception:
             pass
-        try:
-            import karafun_web_shadow
-            karafun_web_shadow.configure(self.settings.get("karafun_web_engine", "rust"), _diag)
-        except Exception:
-            pass
         if _migrate_rust_evidence_defaults(self.settings) or getattr(self, "_rust_defaults_just_migrated", False):
             changed = True
             _diag("[RUST-DEFAULTS] migrated saved profile: shadows, live state, shell dry-run and A2 drives on")
@@ -58174,21 +58169,14 @@ class KaraokeApp(QWidget):
 
 
     def _karafun_web_host(self):
-        """The KaraFun web-player host (karafun_web_host.py), made on first use."""
+        """The KaraFun web-player host, made on first use. The song logic runs in Rust (singws-karafun-svc --drive)."""
         host = getattr(self, "_karafun_web", None)
         if host is None:
-            if str(self.settings.get("karafun_web_engine", "rust") or "rust") == "rust":
-                # the song logic runs in Rust (singws-karafun-svc --drive); the Python host below stays the fallback when the program is not here
-                try:
-                    import karafun_web_host_rust
-                    host = karafun_web_host_rust.make_host(self, diag=_diag)
-                    _diag(f"[KARAFUN-WEB] engine=rust: {'the Rust driver runs the player' if host is not None else 'the Rust driver is not here; using the Python host'}")
-                except Exception as error:
-                    host = None
-                    _diag(f"[KARAFUN-WEB] engine=rust could not start ({error!r}); using the Python host")
+            import karafun_web_host_rust
+            host = karafun_web_host_rust.make_host(self, diag=_diag)
             if host is None:
-                import karafun_web_host
-                host = karafun_web_host.KaraFunWebHost(self, diag=_diag)
+                raise RuntimeError("the KaraFun player program is missing from this build")
+            _diag("[KARAFUN-WEB] engine=rust: the Rust driver runs the player")
             self._karafun_web = host
         return host
 

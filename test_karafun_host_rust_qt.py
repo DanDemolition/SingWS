@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import QApplication, QMessageBox, QWidget
 
 import karafun_web_host_rust as hr
 from test_karafun_driver import BIN, FAKE
-from test_karafun_web_host import FakeApp
+from karafun_test_fakes import FakeApp
 
 _qapp = QApplication.instance() or QApplication([])
 
