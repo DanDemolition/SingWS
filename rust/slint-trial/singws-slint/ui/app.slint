@@ -22,7 +22,7 @@ global Theme {
     pure public function tone(t: string) -> color { return t == "good" ? good : t == "warn" ? warn : t == "purple" ? purple : mute; }
 }
 
-export struct WaitItem { is-header: bool, key: string, title: string, helper: string, text: string, first-time: bool, request-id: int }
+export struct WaitItem { is-header: bool, key: string, title: string, helper: string, text: string, first-time: bool, request-id: int, singer: string, artist: string, title2: string, pkey: int, ptempo: int }
 export struct ChipItem { text: string, tone: string }
 export struct CheckItem { ok: bool, text: string }
 export struct RotItem { number: string, singer: string, combined: string, duet: bool }
@@ -117,6 +117,45 @@ component EqBar inherits Rectangle {
 
 component PageTitle inherits Text { color: Theme.text; font-size: 15px; font-weight: 600; }
 
+// The audience's singer-rotation screen in a window of its own (read-only: it shows what the Rotation tab shows). F or double-click = full screen on/off, Esc = leave it.
+export component TvWindow inherits Window {
+    in property <string> rot-title; in property <string> rot-now; in property <string> rot-next; in property <string> rot-count;
+    in property <[RotItem]> rot-rows;
+    title: "SingWS - Singer Rotation"; background: #000000; preferred-width: 1280px; preferred-height: 720px;
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == "f" || e.text == "F") { root.full-screen = !root.full-screen; return accept; }
+            if (e.text == Key.Escape) { root.full-screen = false; return accept; }
+            reject
+        }
+        TouchArea { double-clicked => { root.full-screen = !root.full-screen; } }
+        VerticalLayout {
+            padding: 28px; spacing: 14px;
+            HorizontalLayout {
+                Text { text: rot-title; color: #b6f23c; font-size: 40px; font-weight: 800; horizontal-stretch: 1; overflow: elide; }
+                Text { text: rot-count; color: #a78bfa; font-size: 26px; font-weight: 700; vertical-alignment: center; }
+            }
+            if rot-now != "" : Rectangle {
+                border-radius: 14px; background: #5b21b6; height: nowt.preferred-height + 30px;
+                nowt := Text { x: 18px; y: 15px; width: parent.width - 36px; text: "NOW  " + rot-now; color: #ffffff; font-size: 34px; font-weight: 800; overflow: elide; }
+            }
+            if rot-next != "" : Text { text: "NEXT  " + rot-next; color: #d8d3f0; font-size: 24px; overflow: elide; }
+            VerticalLayout {
+                spacing: 6px; alignment: start;
+                for r in rot-rows : Rectangle {
+                    height: 64px; border-radius: 10px; background: #14121f;
+                    HorizontalLayout {
+                        padding-left: 16px; padding-right: 16px; spacing: 18px;
+                        Text { text: r.number; color: #a78bfa; font-size: 28px; font-weight: 800; width: 48px; vertical-alignment: center; }
+                        Text { text: r.singer; color: #ffffff; font-size: 30px; font-weight: 800; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                        Text { text: r.combined; color: #c9c6e8; font-size: 20px; vertical-alignment: center; overflow: elide; }
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component App inherits Window {
     title: "SingWS (Slint trial, read-only)";
     preferred-width: 980px; preferred-height: 720px;
@@ -153,10 +192,12 @@ export component App inherits Window {
     in property <string> chat-status; in property <[string]> chat-tabs; in property <[ChatEntry]> chat-items; in property <int> chat-tab; in property <string> chat-hint; in property <bool> chat-can-say; in property <bool> chat-sure;
     callback chat-set-tab(int); callback chat-pick(string); callback chat-say(string);
     in property <[PickItem]> msg-singers; callback msg-pick(string);
+    callback open-tv();
     callback set-setting(string, string, string);
-    callback wait-act(string, string, int); in-out property <int> wait-sure: 0;
+    callback wait-act(string, string, int);
+    callback wait-edit(int, string, string, string, int, int); in-out property <bool> wed-open: false; in-out property <int> wed-id: 0; in-out property <int> wed-key: 0; in-out property <int> wed-tempo: 0; in-out property <string> wed-s; in-out property <string> wed-t; in-out property <string> wed-a; in-out property <int> wait-sure: 0;
     in property <string> lib-status; in property <[LibItem]> lib-rows;
-    callback lib-search(string); callback lib-add(int, string);
+    callback lib-search(string); callback lib-add(int, string, int); in-out property <int> lib-key: 0;
     in-out property <string> lib-singer;
     // controls (live)
     in-out property <string> c-url; in-out property <string> c-user;
@@ -219,6 +260,29 @@ export component App inherits Window {
             spacing: 10px;
             PageTitle { text: c-enabled ? "WAITLIST" : "WAITLIST (read-only: not connected to the app)"; }
             Text { text: wait-status; color: Theme.text-dim; font-size: 12px; wrap: word-wrap; }
+            if wed-open : Rectangle {
+                border-radius: 8px; background: Theme.card; border-width: 1px; border-color: Theme.accent; height: wed-col.preferred-height + 20px;
+                wed-col := VerticalLayout {
+                    padding: 10px; spacing: 6px;
+                    Text { text: "Edit waitlist request (singer and song only; its place never changes)"; color: Theme.text; font-size: 13px; font-weight: 600; }
+                    SearchBox { placeholder: "Singer (required)"; text <=> root.wed-s; }
+                    SearchBox { placeholder: "Song title (required)"; text <=> root.wed-t; }
+                    SearchBox { placeholder: "Artist"; text <=> root.wed-a; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "Key " + (wed-key > 0 ? "+" : "") + wed-key; color: Theme.text; font-size: 13px; vertical-alignment: center; }
+                        Btn { label: "−"; clicked => { if (root.wed-key > -12) { root.wed-key -= 1; } } }
+                        Btn { label: "+"; clicked => { if (root.wed-key < 12) { root.wed-key += 1; } } }
+                        Text { text: "Tempo " + (wed-tempo > 0 ? "+" : "") + wed-tempo + "%"; color: Theme.text; font-size: 13px; vertical-alignment: center; }
+                        Btn { label: "−"; clicked => { if (root.wed-tempo > -30) { root.wed-tempo -= 1; } } }
+                        Btn { label: "+"; clicked => { if (root.wed-tempo < 30) { root.wed-tempo += 1; } } }
+                        Rectangle { horizontal-stretch: 1; }
+                        Btn { label: "Cancel"; clicked => { root.wed-open = false; } }
+                        Btn { label: "Save"; tone: Theme.accent; enabled: wed-s != "" && wed-t != "";
+                            clicked => { root.wait-edit(wed-id, wed-s, wed-a, wed-t, wed-key, wed-tempo); root.wed-open = false; } }
+                    }
+                }
+            }
             ScrollView {
                 VerticalLayout {
                     spacing: 3px; alignment: start;
@@ -231,13 +295,14 @@ export component App inherits Window {
                         accessible-label: it.is-header ? it.title : it.text;
                         inner := VerticalLayout {
                             padding: 8px; spacing: 2px;
-                            padding-right: (!it.is-header && c-enabled && it.request-id > 0 && (it.key == "waitlist" || it.key == "removed")) ? 170px : 8px;
+                            padding-right: (!it.is-header && c-enabled && it.request-id > 0 && (it.key == "waitlist" || it.key == "removed")) ? 230px : 8px;
                             if it.is-header : Text { text: it.title; color: Theme.text; font-size: 14px; font-weight: 600; }
                             if it.is-header && it.helper != "" : Text { text: it.helper; color: Theme.text-dim; font-size: 12px; overflow: elide; }
                             if !it.is-header : Text { text: it.text; color: #ffffff; font-size: 13px; wrap: word-wrap; }
                         }
                         if !it.is-header && c-enabled && it.request-id > 0 && (it.key == "waitlist" || it.key == "removed") : HorizontalLayout {
                             alignment: end; spacing: 6px; padding: 4px;
+                            if it.key == "waitlist" : Btn { label: "Edit"; clicked => { root.wed-s = it.singer; root.wed-t = it.title2; root.wed-a = it.artist; root.wed-id = it.request-id; root.wed-key = it.pkey; root.wed-tempo = it.ptempo; root.wed-open = true; } }
                             if it.key == "waitlist" : Btn { label: "Add"; clicked => { root.wait-act("Add request", "waitlist.add", it.request-id); } }
                             if it.key == "waitlist" : Btn { label: wait-sure == it.request-id ? "Sure?" : "Remove"; tone: #5a1f2a;
                                 clicked => { if (wait-sure == it.request-id) { root.wait-sure = 0; root.wait-act("Remove request", "waitlist.remove", it.request-id); } else { root.wait-sure = it.request-id; } } }
@@ -297,6 +362,7 @@ export component App inherits Window {
                 Text { text: rot-count; color: #a78bfa; font-size: 13px; font-weight: 600; }
             }
             Text { text: rot-status; color: Theme.text-dim; font-size: 12px; }
+            Btn { label: "Open the TV window"; clicked => { root.open-tv(); } }
             if rot-now != "" || rot-next != "" : Rectangle {
                 border-radius: 8px; background: Theme.card; border-width: 1px; border-color: Theme.card-border; height: strips.preferred-height;
                 strips := VerticalLayout {
@@ -439,7 +505,13 @@ export component App inherits Window {
             spacing: 8px;
             PageTitle { text: "SONG LIBRARY"; }
             SearchBox { placeholder: "Search your library (typos are fine)"; edited(t) => { root.lib-search(t); } }
-            singer-box := SearchBox { placeholder: "Add songs for singer (a new name creates a new singer)"; text <=> root.lib-singer; }
+            HorizontalLayout {
+                spacing: 8px;
+                singer-box := SearchBox { placeholder: "Add songs for singer (a new name creates a new singer)"; text <=> root.lib-singer; horizontal-stretch: 1; }
+                Text { text: "Key " + (lib-key > 0 ? "+" : "") + lib-key; color: Theme.text; font-size: 13px; vertical-alignment: center; accessible-role: text; accessible-label: "Key change for the added song"; }
+                Btn { label: "−"; clicked => { if (root.lib-key > -12) { root.lib-key -= 1; } } }
+                Btn { label: "+"; clicked => { if (root.lib-key < 12) { root.lib-key += 1; } } }
+            }
             Text { visible: !c-enabled; text: "To add songs to the rotation, connect on the Controls tab (the app must be online)."; color: Theme.text-dim; font-size: 12px; }
             if c-result != "" : Text { text: c-result; color: c-result-kind == "ok" ? Theme.good : Theme.warn; font-size: 13px; wrap: word-wrap; }
             Text { text: lib-status; color: Theme.text-dim; font-size: 12px; }
@@ -458,7 +530,7 @@ export component App inherits Window {
                                 Text { text: r.artist != "" ? r.title : ""; color: Theme.text-row; font-size: 12px; overflow: elide; }
                             }
                             Text { text: r.right; color: Theme.text-dim; font-size: 12px; vertical-alignment: center; }
-                            Btn { label: "Add"; enabled: c-enabled && lib-singer != ""; y: 8px; height: 32px; clicked => { root.lib-add(r.id, lib-singer); } }
+                            Btn { label: "Add"; enabled: c-enabled && lib-singer != ""; y: 8px; height: 32px; clicked => { root.lib-add(r.id, lib-singer, lib-key); } }
                         }
                     }
                 }
@@ -618,7 +690,7 @@ export component App inherits Window {
                 spacing: 4px;
                 Text { text: "Message a singer in the rotation (one message, sent to their phone):"; color: Theme.text-dim; font-size: 12px; }
                 Flickable {
-                    height: 40px; viewport-width: pick-row.preferred-width;
+                    height: 40px; content-width: pick-row.preferred-width;
                     pick-row := HorizontalLayout {
                         spacing: 6px;
                         for p in msg-singers : Btn { label: p.name; tone: p.on ? Theme.accent : Theme.card; clicked => { root.msg-pick(p.id); } }

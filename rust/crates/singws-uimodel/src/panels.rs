@@ -10,7 +10,7 @@ pub const STALE_SECS: u64 = 120;
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct TickerView { pub text: String, pub message: String, pub singers: Vec<String>, pub status: String }
 #[derive(Debug, Default, Clone, PartialEq)]
-pub struct WaitRow { pub text: String, pub kind: String, pub first_time: bool, pub request_id: u64 }
+pub struct WaitRow { pub text: String, pub kind: String, pub first_time: bool, pub request_id: u64, pub singer: String, pub artist: String, pub title: String, pub key: i64, pub tempo: i64 }
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct WaitSection { pub key: String, pub title: String, pub helper: String, pub rows: Vec<WaitRow> }
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -50,7 +50,7 @@ pub fn waitlist_view(dir: &str, now: SystemTime) -> WaitView {
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     let sections = sections.as_array().cloned().unwrap_or_default().iter().map(|sec| WaitSection {
         key: text(sec, "key"), title: text(sec, "title"), helper: text(sec, "helper"),
-        rows: sec["rows"].as_array().cloned().unwrap_or_default().iter().map(|r| WaitRow { text: text(r, "text"), kind: text(r, "status_kind"), first_time: r["first_time_singer"].as_bool().unwrap_or(false), request_id: r["request_id"].as_u64().unwrap_or(0) }).collect(),
+        rows: sec["rows"].as_array().cloned().unwrap_or_default().iter().map(|r| WaitRow { text: text(r, "text"), kind: text(r, "status_kind"), first_time: r["first_time_singer"].as_bool().unwrap_or(false), request_id: r["request_id"].as_u64().unwrap_or(0), singer: text(r, "singer"), artist: text(r, "artist"), title: text(r, "title"), key: r["key"].as_i64().unwrap_or(0), tempo: r["tempo"].as_i64().unwrap_or(0) }).collect(),
     }).collect();
     WaitView { sections, status }
 }
@@ -428,6 +428,7 @@ mod tests {
         let w = waitlist_view(&d, SystemTime::now());
         assert_eq!((w.sections.len(), w.sections[0].rows.len(), w.sections[0].rows[0].first_time), (1, 1, true), "{w:?}");
         assert!(w.sections[0].rows[0].text.contains("Singer: Ann"), "{w:?}");
+        assert_eq!((w.sections[0].rows[0].singer.as_str(), w.sections[0].rows[0].title.as_str()), ("Ann", "Radio"), "the row carries what the Edit dialog fills in");
         assert_eq!(w.sections[0].rows[0].request_id, 5, "the row carries its request id for Add/Remove/Restore: {w:?}");
         std::fs::write(format!("{d}/status_snapshot.json"), STATUS_FIXTURE).unwrap();
         let st = status_view(&d, 1_792_000_020);
