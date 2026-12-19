@@ -105,3 +105,42 @@ class Wiring(unittest.TestCase):
 if __name__ == "__main__":
     import unittest.mock
     unittest.main()
+
+
+class PresentPathCacheTests(unittest.TestCase):
+    """A hung drive made the main thread wait 10 s in os.path.exists at song start (2026-12-18) while the prewarm worker already had the file open."""
+
+    def setUp(self):
+        M._PRESENT_PATHS.clear()
+
+    def test_a_path_a_worker_opened_is_answered_without_touching_the_disk(self):
+        M._note_path_present("/Volumes/Gone/song.cdg")
+        with unittest.mock.patch.object(M.os.path, "exists", side_effect=AssertionError("must not touch the disk")):
+            self.assertTrue(M._path_exists_cached("/Volumes/Gone/song.cdg"))
+
+    def test_an_unknown_path_is_really_checked(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "a.cdg")
+            self.assertFalse(M._path_exists_cached(p))
+            open(p, "wb").close()
+            self.assertTrue(M._path_exists_cached(p))
+
+    def test_the_answer_expires_after_the_ttl(self):
+        M._note_path_present("/x/y.mp3")
+        M._PRESENT_PATHS["/x/y.mp3"] -= M._PRESENT_TTL_S + 1
+        self.assertFalse(M._path_exists_cached("/x/y.mp3"))
+
+    def test_prewarm_records_the_files_it_opened(self):
+        with tempfile.TemporaryDirectory() as d:
+            cdg, mp3 = os.path.join(d, "s.cdg"), os.path.join(d, "s.mp3")
+            for p in (cdg, mp3):
+                with open(p, "wb") as fh:
+                    fh.write(b"x" * 100)
+            M._prewarm_read_file(cdg)
+            self.assertIn(cdg, M._PRESENT_PATHS)
+            self.assertIn(mp3, M._PRESENT_PATHS)
+
+    def test_the_cache_stays_small(self):
+        for i in range(200):
+            M._note_path_present(f"/p/{i}")
+        self.assertLessEqual(len(M._PRESENT_PATHS), 64)

@@ -4022,6 +4022,33 @@ class _StallAttributionDisabled(Exception):
     """Control-flow marker: skip installing the app-wide attribution filter."""
 
 
+_PRESENT_PATHS: dict = {}          # path -> time.monotonic() when a worker thread last opened it successfully
+_PRESENT_TTL_S = 600.0
+
+
+def _note_path_present(path: str) -> None:
+    """Worker threads call this once they have really opened `path`, so the main thread need not touch a slow drive just to ask whether it exists."""
+    try:
+        _PRESENT_PATHS[str(path)] = time.monotonic()
+        if len(_PRESENT_PATHS) > 64:
+            for k in sorted(_PRESENT_PATHS, key=_PRESENT_PATHS.get)[:32]:
+                _PRESENT_PATHS.pop(k, None)
+    except Exception:
+        pass
+
+
+def _path_exists_cached(path: str) -> bool:
+    """os.path.exists, except that a path a worker opened in the last ten minutes is answered from memory. On 2026-12-18 a hung external drive made the
+    main thread wait 10 s in os.path.exists at song start while the prewarm worker was already reading that same file."""
+    try:
+        t = _PRESENT_PATHS.get(str(path))
+        if t is not None and (time.monotonic() - t) < _PRESENT_TTL_S:
+            return True
+    except Exception:
+        pass
+    return os.path.exists(path)
+
+
 def _prewarm_read_file(path: str, max_bytes: int = 8 * 1024 * 1024):
     """Read the first few MB of `path` and its paired .mp3 so the drive is awake and the data is in the page cache.
     Worker thread only; never raises."""
@@ -4037,6 +4064,7 @@ def _prewarm_read_file(path: str, max_bytes: int = 8 * 1024 * 1024):
                     break
         for one in paths:
             with open(one, "rb") as fh:
+                _note_path_present(one)
                 left = max_bytes
                 while left > 0:
                     chunk = fh.read(min(1024 * 1024, left))
@@ -58926,7 +58954,7 @@ class KaraokeApp(QWidget):
                 self._next_in_progress = False
                 self._set_play_control_starting(False)
                 return
-            _pn_exists = bool(primary_path) and os.path.exists(primary_path)
+            _pn_exists = bool(primary_path) and _path_exists_cached(primary_path)
             _pn_clock.mark("file_exists")
             _pn_facts = {"has_primary": bool(primary_path), "primary_exists": bool(_pn_exists)}
             if primary_path and (not _pn_exists):
@@ -59080,7 +59108,7 @@ class KaraokeApp(QWidget):
             elif song_info.endswith(".cdg"):
                 base, _ = os.path.splitext(song_info)
                 mp3_path = base + ".mp3"
-                _pair = bool(os.path.exists(mp3_path))
+                _pair = bool(_path_exists_cached(mp3_path))
                 self._start_route_taken("cdg_mp3_dual" if _pair else "reject_missing_cdg_audio_pair", song_info, zip_cached=_zip_cached, pair=_pair, **_pn_facts)
                 if _pair:
                     start_ok = bool(self.play_cdg_mp3_dual(song_info, mp3_path, semitones=key, start_seconds=phrase_start, loop_seconds=intro_loop_seconds, duration_seconds=current_song_dur))
