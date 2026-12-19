@@ -116,6 +116,12 @@ class Recorder(unittest.TestCase):
 
 class Batch(unittest.TestCase):
     def test_declines_odd_arguments_and_unrecorded_calls(self):
+        # The batch holds a snapshot: a field the caller adds to the result afterwards (Test Sync adds waitlist_enabled) must not reach the comparison.
+        live = {"ok": True}
+        call = {"url": "u", "params": {"_": 1}, "headers": {}, "timeout": 1, "outcome": {}}
+        batch = ns.probe_batch("b", "t", "k", 6.0, [call], live)
+        live["waitlist_enabled"] = True
+        self.assertEqual(batch[2]["result"], {"ok": True})
         self.assertIsNone(ns.probe_batch(None, "t", "k", 6.0, [], {}))
         self.assertIsNone(ns.probe_batch("b", "t", "k", True, [], {}))
         self.assertIsNone(ns.probe_batch("b", "t", "k", 6.0, [{"url": "u", "params": None, "headers": None, "timeout": 1}], {}))   # no outcome

@@ -251,7 +251,11 @@ def probe_batch(base_url, tenant, api_key, timeout_sec, calls, result):
         req = {"op": "probe", "base_url": base_url, "tenant": tenant, "api_key": api_key, "timeout_sec": timeout_sec, "now": now,
                "calls": [{k: v for k, v in c.items()} for c in calls]}
         plan = [{"url": c["url"], "params": c["params"], "headers": c["headers"], "timeout": c["timeout"]} for c in calls]
-        json.dumps(req), json.dumps(result)
+        json.dumps(req)
+        # A snapshot, not the live dict: the caller adds fields to the result right after the probe returns (the Test Sync button adds
+        # "waitlist_enabled"), and the comparison runs later on its own thread. Comparing the live dict reported a false MISMATCH
+        # (app keys longer by exactly that key) at the 2026-12-18 01:26 sync check.
+        result = json.loads(json.dumps(result))
         return ("probe", req, {"result": result, "calls": plan})
     except Exception:  # noqa: BLE001
         return None
