@@ -91,7 +91,7 @@ class Loop(unittest.TestCase):
 class Wiring(unittest.TestCase):
     def test_it_is_on_by_default_and_started_after_launch(self):
         self.assertTrue(M.DEFAULTS["keep_library_drives_awake"])
-        self.assertEqual(M.DEFAULTS["drive_keepalive_seconds"], 25)
+        self.assertEqual(M.DEFAULTS["drive_keepalive_seconds"], 8)
         src = open("0.2.18.1.py", encoding="utf-8").read()
         self.assertIn("QTimer.singleShot(12000, self._start_drive_keepalive)", src)
 

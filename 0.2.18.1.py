@@ -4687,9 +4687,9 @@ DEFAULTS = {
     # Read the first MBs of the NEXT singer's song file on a worker thread so a sleeping/slow external drive is awake and
     # cached before play_next_file checks and loads it on the GUI thread.
     "prewarm_next_song_file": True,
-    # A small uncached read on each external library drive every drive_keepalive_seconds, so it never sleeps between songs (it froze the GUI 5-7 s at song start).
+    # A small uncached read on each external library drive every drive_keepalive_seconds (8 s since 2026-12-19: at 25 s James's Transcend drive still went to sleep on about a quarter of the reads, and one cold start froze the GUI 10 s), so it never sleeps between songs (it froze the GUI 5-7 s at song start).
     "keep_library_drives_awake": True,
-    "drive_keepalive_seconds": 25,
+    "drive_keepalive_seconds": 8,
     "show_safe_stall_diagnostics_migrated": False,
     "stall_stack_capture_safe_migrated": False,
     "stall_stack_capture_off_migrated": False,
@@ -45290,7 +45290,7 @@ class KaraokeApp(QWidget):
         try:
             if getattr(self, "_drive_keepalive_thread", None) is not None or not bool(self.settings.get("keep_library_drives_awake", True)):
                 return
-            interval = max(5.0, float(self.settings.get("drive_keepalive_seconds", 25) or 25))
+            interval = max(5.0, float(self.settings.get("drive_keepalive_seconds", 8) or 8))
             self._drive_keepalive_stop = threading.Event()
             self._drive_keepalive_thread = threading.Thread(
                 target=_drive_keepalive_loop, args=(self._drive_keepalive_stop, self._drive_keepalive_candidates, interval, _diag),
