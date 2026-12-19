@@ -367,6 +367,28 @@ def scenario_dry_run_and_off_change_nothing():
         proc.send({"quit": True})
 
 
+def scenario_transport_and_volume_commands_reach_the_app_and_are_acknowledged():
+    """Play/pause, seek, stop and both volumes: the buttons of the Controls tab that the live rehearsal (2026-12-18) did not press."""
+    with Stack("apply") as st:
+        out, proc = connect(st)
+        for cmd, args, expect in (("play_pause", {}, "play_pause"), ("seek_to", {"seconds": 12}, "seek_to 12.0s"), ("set_bg_volume", {"value": 0.4}, None),
+                                  ("set_karaoke_volume", {"value": 0.8}, None), ("stop", {}, "stop"), ("restart", {}, None)):
+            _, ack = command(out, proc, cmd, args)
+            if cmd not in ("play_pause", "set_bg_volume"):
+                # The harness runs the app's real command code on a bare object; these need the live window (Qt state), so only require
+                # that the command is delivered and answered, not that it succeeds.
+                assert ack is not None and ack["msg"]["type"] == "ack", (cmd, ack)
+                continue
+            assert ack["msg"]["ok"], (cmd, ack)
+            if expect:
+                assert ack["msg"]["message"] == expect, (cmd, ack)
+        # out-of-range values never reach the wire
+        for cmd, args in (("seek_to", {"seconds": -1}), ("set_bg_volume", {"value": 1.5}), ("set_karaoke_volume", {"value": -0.1})):
+            sent, ack = command(out, proc, cmd, args)
+            assert sent["out"] == "send_error" and ack is None, (cmd, sent)
+        proc.send({"quit": True})
+
+
 def scenario_the_same_request_id_applies_once():
     with Stack("apply") as st:
         out, proc = connect(st)
