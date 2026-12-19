@@ -23075,6 +23075,39 @@ def _songend_shadow_note(app, kind, mode=None):
         pass
 
 
+def _queue_command_shadowed(kind):
+    """Shadow a host queue edit (queue_state_shadow.begin_command / finish_command): the edit always runs first and alone; any failure here is swallowed."""
+    def deco(fn):
+        import functools
+
+        @functools.wraps(fn)
+        def wrapper(self, *args, **kwargs):
+            rec = None
+            try:
+                import queue_state_shadow as _qs
+                if kind in ("move_singer", "remove_singer", "skip_singer"):
+                    idx = self._queue_singer_index_by_id(args[0] if args else kwargs.get("singer_id"))
+                    where = (args[1] if len(args) > 1 else kwargs.get("where", "")) if kind == "move_singer" else ""
+                    skipped = (args[1] if len(args) > 1 else kwargs.get("skipped", True)) if kind == "skip_singer" else True
+                    rec = _qs.begin_command(self, kind, singer_index=idx, where=where, skipped=bool(skipped))
+                else:
+                    pos = self._queue_entry_position_by_id(args[0] if args else kwargs.get("entry_id"))
+                    where = (args[1] if len(args) > 1 else kwargs.get("where", "")) if kind == "move_song" else ""
+                    rec = _qs.begin_command(self, kind, entry_pos=pos, where=where)
+            except Exception:
+                rec = None
+            result = fn(self, *args, **kwargs)
+            if rec is not None:
+                try:
+                    import queue_state_shadow as _qs
+                    _qs.finish_command(rec, self, result, _diag)
+                except Exception:
+                    pass
+            return result
+        return wrapper
+    return deco
+
+
 def _queue_state_shadowed(fn):
     """Stage B shadow hook (see queue_state_shadow.py): snapshots before and after a reconcile when a check is due; log-only, every call swallowed, the
     reconcile's own result and exceptions pass through unchanged."""
@@ -51394,6 +51427,7 @@ class KaraokeApp(QWidget):
                     return si, sj
         return -1, -1
 
+    @_queue_command_shadowed("move_singer")
     def shell_queue_move_singer(self, singer_id: str, where: str, position=None) -> str:
         """Move a singer `up`/`down` one place, to the `top`/`bottom` (what Move Up/Down and Shift+Move do), or to a place in the rotation
         (`where="position"`, `position` = 1 for the first singer). Returns a short result text."""
@@ -51430,6 +51464,7 @@ class KaraokeApp(QWidget):
         KaraokeApp._commit_undoable_action(self, undo, "Queue reordered")
         return "moved"
 
+    @_queue_command_shadowed("move_song")
     def shell_queue_move_song(self, entry_id: str, where: str) -> str:
         """Move a song within its singer (up/down one place, or top/bottom)."""
         singer_idx, song_idx = self._queue_entry_position_by_id(entry_id)
@@ -51458,6 +51493,7 @@ class KaraokeApp(QWidget):
         KaraokeApp._commit_undoable_action(self, undo, "Queue reordered")
         return "moved"
 
+    @_queue_command_shadowed("remove_singer")
     def shell_queue_remove_singer(self, singer_id: str) -> str:
         singer_idx = self._queue_singer_index_by_id(singer_id)
         if singer_idx < 0:
@@ -51483,6 +51519,7 @@ class KaraokeApp(QWidget):
         self._finish_shell_queue_removal(undo, "Singer removed")
         return "removed"
 
+    @_queue_command_shadowed("remove_song")
     def shell_queue_remove_song(self, entry_id: str) -> str:
         singer_idx, song_idx = self._queue_entry_position_by_id(entry_id)
         if singer_idx < 0:
@@ -52101,6 +52138,7 @@ class KaraokeApp(QWidget):
             pass
         KaraokeApp._commit_undoable_action(self, undo, message)
 
+    @_queue_command_shadowed("skip_singer")
     def shell_queue_set_singer_skipped(self, singer_id: str, skipped: bool) -> str:
         idx = self._queue_singer_index_by_id(singer_id)
         if idx < 0:

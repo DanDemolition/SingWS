@@ -539,3 +539,143 @@ def run_check(rec, post: dict, log, helper: Path | None = None, app=None) -> str
     except Exception as exc:  # noqa: BLE001
         _say(log, f"skipped: {type(exc).__name__}")
         return "skipped"
+
+
+# ---------------------------------------------------------------------------------------------------------------------------------------------
+# Host edit commands (Move up/down/top/bottom, Remove singer, Remove song, Skip, Move song) from the rotation menu and the control channel.
+#
+# The same idea as the reconcile shadow, for the commands the host presses: the queue BEFORE the command is given to the Rust model, the command is
+# played through it as the event the replay harness uses (`op_move_singer` ... in tools/queue_event_replay.py call these very `shell_queue_*`
+# methods, and parity on core/full/keyed is identical), and the app's queue AFTER is compared with Rust's. SHADOW ONLY: the app's own code runs
+# first and alone; this reads two snapshots and may log ``QUEUE-STATE-SHADOW MISMATCH cmd=<name> ...``. Every failure is swallowed. It is the live
+# evidence needed before Rust may be the one that performs these edits (see docs/design/stage-e-no-python-gap.md, 1.1).
+# ---------------------------------------------------------------------------------------------------------------------------------------------
+
+COMMAND_LOG_MAX = 30
+_command_checks = {"clean": 0, "mismatch": 0, "skipped": 0}
+
+
+def command_stats() -> dict:
+    return dict(_command_checks)
+
+
+def _entry_ref(pre: dict, si: int, sj: int) -> str:
+    """The Rust model's name for the sj-th song of the si-th singer: R<request id>, or L<n> for songs without one, numbered in load order."""
+    local = 0
+    for i, singer in enumerate(pre["queue"]):
+        for j, song in enumerate(singer["songs"]):
+            if song["rid"]:
+                ref = f"R{song['rid']}"
+            else:
+                local += 1
+                ref = f"L{local}"
+            if (i, j) == (si, sj):
+                return ref
+    return ""
+
+
+def begin_command(app, kind: str, singer_index: int = -1, entry_pos: tuple = (-1, -1), where: str = "", skipped: bool = True):
+    """Called BEFORE a host edit runs. Returns a recorder or None (disabled, no helper, outside the model, or the command is not one the model knows)."""
+    try:
+        d = object.__getattribute__(app, "__dict__")
+        settings = d.get("settings") if isinstance(d.get("settings"), dict) else {}
+        if not enabled(settings) or _helper() is None:
+            return None
+        if settings.get("rotation_locked") or d.get("_deferred_remote_adds") or settings.get("use_waiting_for_add"):
+            return None
+        pre = snapshot_state(app)
+        if any(_is_duet_name(s["name"]) for s in pre["queue"]):
+            return None
+        names = [s["name"] for s in pre["queue"]]
+        if kind in ("move_singer", "remove_singer", "skip_singer"):
+            if not (0 <= singer_index < len(names)) or names.count(names[singer_index]) != 1:
+                return None
+            if kind == "move_singer" and where not in ("up", "down", "top", "bottom"):
+                return None
+            event = {"op": kind, "singer": names[singer_index]}
+            if kind == "move_singer":
+                event["where"] = where
+            if kind == "skip_singer":
+                event["skipped"] = bool(skipped)
+        elif kind in ("remove_song", "move_song"):
+            si, sj = entry_pos
+            if si < 0 or sj < 0:
+                return None
+            ref = _entry_ref(pre, si, sj)
+            if not ref:
+                return None
+            event = {"op": kind, "entry": ref}
+            if kind == "move_song":
+                if where not in ("up", "down", "top", "bottom"):
+                    return None
+                event["where"] = where
+        else:
+            return None
+        return {"pre": pre, "event": event, "guard": _guard(app), "now": time.time()}
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def run_command_helper(helper: Path, pre: dict, event: dict, now: float) -> dict:
+    load = {"op": "load", "settings": pre["settings"], "queue": pre["queue"], "tombstones": pre["tombstones"], "removed": pre["removed"], "handled": pre["handled"],
+            "queue_revision": pre["queue_revision"], "pending_order_syncs": pre["pending_order_syncs"], "terminal_titles": pre["terminal_titles"], "aliases": pre.get("aliases", {})}
+    for extra in ("waitlist", "removed_tonight", "attention", "unmatched"):
+        if extra in pre:
+            load[extra] = pre[extra]
+    payload = json.dumps(load) + "\n" + json.dumps(dict(event, now=now)) + "\n"
+    proc = subprocess.run([str(helper)], input=payload, capture_output=True, text=True, timeout=TIMEOUT_S, preexec_fn=lambda: os.nice(10))
+    lines = [l for l in proc.stdout.splitlines() if l.strip()]
+    if proc.returncode != 0 or len(lines) != 2:
+        raise RuntimeError(f"helper exit {proc.returncode}, {len(lines)} lines")
+    return json.loads(lines[1])
+
+
+def check_command(rec: dict, post: dict, app_result: str, log, helper: Path | None = None) -> str:
+    """One comparison for a finished host edit. Returns clean / mismatch / skipped (for tests)."""
+    try:
+        helper = helper or _helper()
+        if helper is None:
+            return "skipped"
+        out = run_command_helper(helper, rec["pre"], rec["event"], rec["now"])
+        res = out.get("result", {})
+        # the app refused or found nothing to do (a text like "unknown_singer"/"no_change"): then it must not have changed anything either
+        diff = first_difference(project_app(post), project_rust(out["snapshot"], with_waitlist="waitlist" in post))
+        if not res.get("ok", False) and diff is None:
+            _command_checks["clean"] += 1
+            return "clean"
+        if not res.get("ok", False):
+            _command_checks["skipped"] += 1
+            return "skipped"
+        if diff is None:
+            _command_checks["clean"] += 1
+            return "clean"
+        path, a, r = diff
+        _command_checks["mismatch"] += 1
+        key = f"cmd={rec['event']['op']}|{path}|{a}|{r}"
+        with _lock:
+            fresh = key not in _seen and len(_seen) < MAX_LOGGED + COMMAND_LOG_MAX
+            _seen.add(key)
+        if fresh:
+            _say(log, f"MISMATCH cmd={rec['event']['op']} {path}: app={a} rust={r} (app said {str(app_result)[:40]})")
+        return "mismatch"
+    except Exception as exc:  # noqa: BLE001
+        _command_checks["skipped"] += 1
+        _say(log, f"skipped: command check {type(exc).__name__}")
+        return "skipped"
+
+
+def finish_command(rec, app, app_result, log, wait: bool = False):
+    """Called AFTER the edit returned: takes the post snapshot on the calling thread, compares on a daemon thread."""
+    if rec is None:
+        return None
+    try:
+        if _guard(app) != rec["guard"]:
+            return None
+        post = snapshot_state(app)
+        thread = threading.Thread(target=check_command, args=(rec, post, app_result, log), name="queue-state-shadow-cmd", daemon=True)
+        thread.start()
+        if wait:
+            thread.join(TIMEOUT_S + 5)
+        return thread
+    except Exception:  # noqa: BLE001
+        return None

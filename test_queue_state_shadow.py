@@ -276,3 +276,42 @@ class DecoratorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HostCommandShadowTests(unittest.TestCase):
+    """The host's own edits (move / remove / skip a singer, move / remove a song) are replayed through the Rust model and compared with the app."""
+
+    def run_streams(self, profile, seeds):
+        mod = qr.load_app_module()
+        host_ops = {"move_singer", "remove_singer", "skip_singer", "move_song", "remove_song"}
+        seen_ops = set()
+        log = []
+        real_finish = qss.finish_command
+        with _Env(), mock.patch.object(mod, "_diag", log.append), mock.patch.object(qss, "finish_command", lambda *a, **k: real_finish(*a, wait=True, **{x: y for x, y in k.items() if x != "wait"})):
+            for seed in range(seeds):
+                stream = qr.generate_stream(seed, 40, profile)
+                world = qr.World(queue_mode=stream[0].get("queue_mode", "rotation"), limit=stream[0].get("limit_pending_max", 20))
+                world.app.settings["queue_state_shadow"] = True
+                for ev in stream:
+                    world.apply(ev)
+                    if ev["op"] in host_ops:
+                        seen_ops.add(ev["op"])
+        return seen_ops, log
+
+    def test_every_host_edit_in_the_generated_streams_agrees_with_rust(self):
+        if BIN is None:
+            self.skipTest("needs the singws-queue-state helper")
+        before = dict(qss.command_stats())
+        seen, log = self.run_streams("core", 10)
+        after = qss.command_stats()
+        bad = [l for l in log if "MISMATCH" in l or "command check" in l]
+        self.assertEqual(bad, [], bad[:3])
+        self.assertGreater(after["clean"] - before["clean"], 5, (before, after, seen))
+        self.assertEqual(after["mismatch"], before["mismatch"])
+
+    def test_the_shadow_never_changes_what_the_command_returns(self):
+        mod = qr.load_app_module()
+        world = qr.World(queue_mode="rotation", limit=20)
+        world.app.settings["queue_state_shadow"] = False
+        with mock.patch.object(qss, "begin_command", side_effect=RuntimeError("boom")):
+            self.assertEqual(world.app.shell_queue_move_singer("nope", "up"), "unknown_singer")
