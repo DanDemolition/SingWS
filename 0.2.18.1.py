@@ -13087,18 +13087,6 @@ class SingWSLogger:
             logging.info(f"  Duration: {mins}:{secs:02d}")
     
     @staticmethod
-    def log_playback_end(duration_played=None, reason=""):
-        """Log playback end event"""
-        msg = "PLAYBACK_END"
-        if duration_played:
-            mins = int(duration_played // 60)
-            secs = int(duration_played % 60)
-            msg += f": {mins}:{secs:02d} played"
-        if reason:
-            msg += f" ({reason})"
-        logging.info(msg)
-    
-    @staticmethod
     def log_freeze_detected(duration_seconds, state_info=None):
         """Log UI freeze detection"""
         logging.warning(f"FREEZE_DETECTED: UI frozen for {duration_seconds:.1f}s")
@@ -13121,11 +13109,6 @@ class SingWSLogger:
                 pass
     
     @staticmethod
-    def log_scan_start(folder_path):
-        """Log library scan start"""
-        logging.info(f"SCAN_START: {folder_path}")
-    
-    @staticmethod
     def log_scan_complete(tracks_found, duration_seconds, file_counts=None):
         """Log library scan completion"""
         logging.info(f"SCAN_COMPLETE: {tracks_found:,} tracks in {duration_seconds:.1f}s")
@@ -13137,14 +13120,6 @@ class SingWSLogger:
     def log_external_request(artist, title, singer, key):
         """Log external request received"""
         logging.info(f"EXTERNAL_REQUEST: {artist} - {title} for {singer} ({key:+d} key)")
-    
-    @staticmethod
-    def log_error(message, exception=None):
-        """Log error with optional exception"""
-        logging.error(f"ERROR: {message}")
-        if exception:
-            import traceback
-            logging.error(traceback.format_exc())
     
     @staticmethod
     def log_crash(exc_type, exc_value, exc_traceback):
@@ -29225,36 +29200,6 @@ class KaraokeApp(QWidget):
             self._refresh_show_screen_qr(f"surface_refresh:{reason}", force=True)
         except Exception:
             pass
-
-    @pyqtSlot()
-    def _on_gst_teardown_complete(self):
-        """Main-thread teardown completion hook for UI recovery and deferred actions."""
-        self._stop_in_progress = False
-        self._teardown_active = False
-        if bool(getattr(self, "_app_closing", False)):
-            return
-        pending_next = bool(getattr(self, "_playnext_pending", False))
-        if hasattr(self, "_manual_stop_t0"):
-            self._log_manual_stop_timeline("teardown_complete")
-        try:
-            _diag(
-                f"[TEARDOWN] complete karaoke_playing={bool(getattr(self, 'karaoke_playing', False))} "
-                f"has_pipeline=False"
-            )
-        except Exception:
-            pass
-
-        # Recover only when karaoke is truly idle. If a new track already started,
-        # this completion belongs to an older teardown and must not force BG/idle.
-        if pending_next:
-            _diag("[TEARDOWN] idle recovery skipped: play-next pending")
-        else:
-            self._recover_idle_output("teardown_complete", ensure_bg=True)
-
-        # If user hit Play Next while teardown was running, run it now.
-        if pending_next:
-            self._playnext_pending = False
-            QTimer.singleShot(0, self.play_next_file)
 
     def start_freeze_detector(self):
         """DIAGNOSTIC: Detect UI thread freezes"""
@@ -57863,46 +57808,6 @@ class KaraokeApp(QWidget):
 
 
 
-    @staticmethod
-    def _macos_native_mouse_click(x: int, y: int, *, clicks: int = 1) -> bool:
-        """Post one or more genuine mouse clicks at a macOS screen point."""
-        if sys.platform != "darwin":
-            return False
-        try:
-            class CGPoint(ctypes.Structure):
-                _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
-
-            cg = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
-            cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
-            cg.CGEventCreateMouseEvent.restype = ctypes.c_void_p
-            cg.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, CGPoint, ctypes.c_uint32]
-            cg.CGEventSetIntegerValueField.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int64]
-            cg.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
-            cf.CFRelease.argtypes = [ctypes.c_void_p]
-            point = CGPoint(float(x), float(y))
-            for click_count in range(1, max(1, int(clicks or 1)) + 1):
-                down = cg.CGEventCreateMouseEvent(None, 1, point, 0)  # leftMouseDown
-                up = cg.CGEventCreateMouseEvent(None, 2, point, 0)    # leftMouseUp
-                if not down or not up:
-                    return False
-                cg.CGEventSetIntegerValueField(down, 1, click_count)  # mouseEventClickState
-                cg.CGEventSetIntegerValueField(up, 1, click_count)
-                cg.CGEventPost(0, down)  # cghidEventTap
-                cg.CGEventPost(0, up)
-                cf.CFRelease(down)
-                cf.CFRelease(up)
-                time.sleep(0.08)
-            return True
-        except Exception as e:
-            _diag(f"[KARAFUN] native mouse click failed: {e}")
-            return False
-
-
-
-
-
-
-
     KARAFUN_REGION_CACHE_MAX_AGE_S = 6 * 3600
 
 
@@ -57925,19 +57830,6 @@ class KaraokeApp(QWidget):
 
 
 
-    def _find_queue_entry_by_song_path(self, song_path: str):
-        target = str(song_path or "").strip()
-        if not target:
-            return None
-        try:
-            for singer in reversed(self.queue or []):
-                for entry in reversed(singer.get("songs") or []):
-                    if isinstance(entry, dict) and str(self._song_info_primary_path(entry.get("song_info")) or "").strip() == target:
-                        return entry
-        except Exception:
-            return None
-        return None
-
     @staticmethod
     def _karafun_clean_search_part(value: str) -> str:
         text = str(value or "")
@@ -57949,12 +57841,6 @@ class KaraokeApp(QWidget):
         text = re.sub(r"[’'`]", "", text)
         text = re.sub(r"[^0-9A-Za-zÀ-ÖØ-öø-ÿ]+", " ", text)
         return re.sub(r"\s+", " ", text).strip()
-
-    def _karafun_search_query_for_entry(self, entry: dict) -> str:
-        artist, title = self._karafun_entry_artist_title(entry)
-        artist = self._karafun_clean_search_part(artist)
-        title = self._karafun_clean_search_part(title)
-        return " ".join(p for p in (artist, title) if p).strip()
 
     def _karafun_search_queries_for_entry(self, entry: dict) -> list[str]:
         artist, title = self._karafun_entry_artist_title(entry)
