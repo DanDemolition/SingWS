@@ -422,8 +422,8 @@ class RelayFallbackPollingTests(unittest.TestCase):
 class RelayWorkerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from PyQt6.QtCore import QCoreApplication
-        cls._qapp = QCoreApplication.instance() or QCoreApplication([])
+        from PyQt6.QtWidgets import QApplication   # a bare QCoreApplication would abort any widget test run after this one
+        cls._qapp = QApplication.instance() or QApplication([])
 
     def make_worker(self):
         return MAIN.RelayRequestWorker(

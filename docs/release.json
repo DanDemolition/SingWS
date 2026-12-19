@@ -1,7 +1,7 @@
 {
   "name": "SingWS",
   "version": "1.0.5.1",
-  "release_date": "2026-12-16",
+  "release_date": "2026-12-17",
   "repository": "DanDemolition/SingWS",
   "release_url": "https://github.com/DanDemolition/SingWS/releases/latest",
   "downloads": {
@@ -9,15 +9,15 @@
       "label": "Apple Silicon Mac",
       "filename": "SingWS-1.0.5.1-arm64-installer.dmg",
       "url": "https://github.com/DanDemolition/SingWS/releases/latest/download/SingWS-1.0.5.1-arm64-installer.dmg",
-      "size": "148 MB",
-      "sha256": "2059001c29e2f71b9dd38553d9de8740ed83aa0d7fd232a6f8b4dac43b57631a"
+      "size": "147 MB",
+      "sha256": "573104704665beb4f41b53f6200a36b432ef26142b335e591902eae164f36820"
     },
     "mac_x86_64": {
       "label": "Intel Mac (macOS 12.3+)",
       "filename": "SingWS-1.0.5.1-x86_64-installer.dmg",
       "url": "https://github.com/DanDemolition/SingWS/releases/latest/download/SingWS-1.0.5.1-x86_64-installer.dmg",
       "size": "172 MB",
-      "sha256": "ec71fc012a3bd2a0ec3dfd2925f1c2354bf1991cf0cf19cc1911fd21afa42838"
+      "sha256": "f62bad71a0c7d4ee6251cf95d9cc195a321b3b1f7ff3121365ea55d71f31c569"
     }
   }
 }
