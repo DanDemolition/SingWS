@@ -36,7 +36,18 @@ from typing import Sequence
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
-from scipy.signal import lfilter, sosfilt
+
+
+def lfilter(*args, **kwargs):
+    """scipy is imported on first use, not at import: importing DEFAULT_PARAMS from here (the Rust wrapper and the wire shadow do, at launch)
+    used to pull in scipy.signal on the main thread, a ~2 s freeze at startup (2026-12-17 Intel show: 2.7-3.0 s stalls at every launch)."""
+    from scipy.signal import lfilter as _lfilter
+    return _lfilter(*args, **kwargs)
+
+
+def sosfilt(*args, **kwargs):
+    from scipy.signal import sosfilt as _sosfilt
+    return _sosfilt(*args, **kwargs)
 
 
 # ----------------------------------------------------------------------------
