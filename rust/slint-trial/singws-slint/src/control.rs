@@ -17,6 +17,8 @@ pub struct ControlView {
     pub now: String, pub clock: String, pub playing: bool, pub result_text: String, pub result_kind: String,
     pub bg_playing: bool, pub bg_volume: f64, pub bg_track: String, pub bg_index: i64,
     pub chat: Value,
+    /// The rotation's singers as (singer_id, name): who the Chat tab can message by name when they have no Host chat thread yet.
+    pub singers: Vec<(String, String)>,
 }
 
 pub fn config_path() -> std::path::PathBuf {
@@ -50,6 +52,7 @@ pub fn flatten(v: &Value) -> ControlView {
         playing: pb["playing"].as_bool().unwrap_or(false),
         bg_playing: v["bg"]["playing"].as_bool().unwrap_or(false), bg_volume: v["bg"]["volume"].as_f64().unwrap_or(0.0), bg_track: v["bg"]["track"].as_str().unwrap_or("").into(), bg_index: v["bg"]["index"].as_i64().unwrap_or(-1),
         chat: v.get("chat").cloned().unwrap_or(Value::Null),
+        singers: v["singers"].as_array().map(|a| a.iter().filter_map(|x| Some((x["singer_id"].as_str()?.to_string(), x["name"].as_str()?.to_string()))).collect()).unwrap_or_default(),
         result_text: v["result"]["text"].as_str().unwrap_or("").into(), result_kind: v["result"]["kind"].as_str().unwrap_or("").into(),
     }
 }
@@ -136,6 +139,13 @@ mod tests {
         assert_eq!((v.now.as_str(), v.clock.as_str(), v.playing), ("Ann — Radio", "1:05 / 3:20   Key +2   Tempo 100%", true));
         assert_eq!(flatten(&json!({})).now, "Nobody is singing");
     }
+    #[test]
+    fn the_rotations_singers_are_listed_with_their_ids_for_messaging() {
+        let v = flatten(&json!({"singers": [{"singer_id": "s1", "name": "Dana"}, {"singer_id": "s2", "name": "Lee"}, {"name": "no id"}]}));
+        assert_eq!(v.singers, vec![("s1".to_string(), "Dana".to_string()), ("s2".to_string(), "Lee".to_string())]);
+        assert!(flatten(&json!({})).singers.is_empty());
+    }
+
     #[test]
     fn a_bad_server_ends_in_a_visible_failure_not_a_hang() {
         // never touch the operator's real saved connection

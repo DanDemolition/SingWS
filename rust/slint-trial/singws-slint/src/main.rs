@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
 #[derive(Default)]
-struct Ui { rot: Option<panels::RotationLoader>, hist: Option<panels::HistoryLoader>, chat_tab: i32, host_key: String, chat_sure: bool, chat_val: serde_json::Value, music_query: String, eq_bgm: Vec<f64>, eq_kar: Vec<f64>, eq_bgm_on: bool, eq_kar_on: bool, cutoff: i64, lib_query: String, singer_search: String, selected: String, song_query: String, setting_query: String }
+struct Ui { rot: Option<panels::RotationLoader>, hist: Option<panels::HistoryLoader>, chat_tab: i32, host_key: String, msg_id: String, chat_sure: bool, chat_val: serde_json::Value, music_query: String, eq_bgm: Vec<f64>, eq_kar: Vec<f64>, eq_bgm_on: bool, eq_kar_on: bool, cutoff: i64, lib_query: String, singer_search: String, selected: String, song_query: String, setting_query: String }
 
 fn now_epoch() -> i64 { SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0) }
 
@@ -38,7 +38,8 @@ fn apply_chat(app: &App, ui: &Ui, c: &control::Control) {
         ChatEntry { header: i.header, key: i.key.as_str().into(), text: i.text.as_str().into(), mine: i.mine, has_picture: pic.is_some(), picture: pic.unwrap_or_default() }
     }).collect::<Vec<_>>())));
     app.set_chat_tab(ui.chat_tab); app.set_chat_hint(d.hint.into());
-    app.set_chat_can_say(v.enabled && ((tab == "group" && d.group_enabled) || (tab == "host" && !ui.host_key.is_empty())));
+    app.set_chat_can_say(v.enabled && ((tab == "group" && d.group_enabled) || (tab == "host" && (!ui.host_key.is_empty() || !ui.msg_id.is_empty()))));
+    app.set_msg_singers(ModelRc::new(VecModel::from(v.singers.iter().map(|(id, name)| PickItem { id: id.as_str().into(), name: name.as_str().into(), on: *id == ui.msg_id }).collect::<Vec<_>>())));
     app.set_chat_sure(ui.chat_sure);
 }
 
@@ -140,7 +141,9 @@ fn main() {
     { let (w, c, u) = (app.as_weak(), ctl.clone(), ui.clone());
       app.on_chat_set_tab(move |t| { { let mut u = u.borrow_mut(); u.chat_tab = t; u.chat_sure = false; } if let Some(a) = w.upgrade() { apply_chat(&a, &u.borrow(), &c.borrow()); } }); }
     { let (w, c, u) = (app.as_weak(), ctl.clone(), ui.clone());
-      app.on_chat_pick(move |k| { { let mut u = u.borrow_mut(); u.host_key = k.to_string(); } if let Some(a) = w.upgrade() { apply_chat(&a, &u.borrow(), &c.borrow()); } }); }
+      app.on_chat_pick(move |k| { { let mut u = u.borrow_mut(); u.host_key = k.to_string(); u.msg_id.clear(); } if let Some(a) = w.upgrade() { apply_chat(&a, &u.borrow(), &c.borrow()); } }); }
+    { let (w, c, u) = (app.as_weak(), ctl.clone(), ui.clone());
+      app.on_msg_pick(move |id| { { let mut u = u.borrow_mut(); u.msg_id = id.to_string(); u.host_key.clear(); } if let Some(a) = w.upgrade() { apply_chat(&a, &u.borrow(), &c.borrow()); } }); }
     { let (w, c, u) = (app.as_weak(), ctl.clone(), ui.clone());
       app.on_chat_say(move |text| {
           let text = text.trim().to_string();
@@ -150,9 +153,14 @@ fn main() {
             if group && !u.chat_sure { u.chat_sure = true; } // the Everyone send waits for a second tap, like the Qt page
             else {
                 u.chat_sure = false;
-                let mut args = serde_json::json!({"channel": if group { "group" } else { "host" }, "text": text});
-                if !group { args["singer_key"] = serde_json::json!(u.host_key); }
-                c.borrow().send_args(if group { "Say to Everyone" } else { "Say in Host chat" }, "chat.say", &args);
+                if !group && u.host_key.is_empty() && !u.msg_id.is_empty() {
+                    // a singer picked from the rotation (no Host chat thread yet): the app's Direct Message command
+                    c.borrow().send_args("Message singer", "queue.message_singer", &serde_json::json!({"singer_id": u.msg_id, "message": text}));
+                } else {
+                    let mut args = serde_json::json!({"channel": if group { "group" } else { "host" }, "text": text});
+                    if !group { args["singer_key"] = serde_json::json!(u.host_key); }
+                    c.borrow().send_args(if group { "Say to Everyone" } else { "Say in Host chat" }, "chat.say", &args);
+                }
             } }
           if let Some(a) = w.upgrade() { apply_control(&a, &c.borrow()); apply_chat(&a, &u.borrow(), &c.borrow()); }
       }); }
