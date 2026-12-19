@@ -12,7 +12,7 @@
 //!              rotation lock (`rotation_lock` op, `rotation_locked` setting), duet singers ("A & B", both names count against the cap) and the
 //!              attention list / failed-id set a late duet failure fills.
 //!   NOT        rows with a server-terminal state, `sort_order` / order timestamps, singer ids / sessions, deferred
-//!              adds, rename-merge. Waitlist: the song-info
+//!              adds. (Rename and rename-merge ARE modelled: `rename_singer` / `rename_merge`, parity-checked in the `keyed` profile.) Waitlist: the song-info
 //!              edit/replace dialogs.
 //!              Such input answers `{"ok":false,"code":"unsupported"}` or is ignored exactly as documented per op, so a parity run on it
 //!              is expected to differ and the Python comparer reports where.
@@ -791,7 +791,7 @@ impl State {
             if !s.temp_empty {
                 continue;
             }
-            if now >= s.until {
+            if now > s.until {
                 Self::clear_temp_slot(s);
             }
         }
