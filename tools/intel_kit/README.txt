@@ -27,3 +27,11 @@ Other tools in tools/ (optional, on the logs):
   karafun_rehearsal.sh   steps for rehearsing KaraFun
   karafun_web_preshow_check.sh   a quick pre-show check of the KaraFun player
   karafun_rust_report.py / shadow_report.py / stall_report.py   readable reports from a log
+
+New in the 1.0.5.2 kit (2026-12-19)
+  The report now also checks, from the saved settings and the newest log:
+    - every Rust shadow and driver flag is ON (now including queue_drive, plan_drive, store_drive, wire_drive and drive_ready_gate)
+    - the library analysis engine is Rust, and the USB-drive keepalive is 8 s or less
+    - Rust matched Python on every host queue edit (a "QUEUE-STATE-SHADOW MISMATCH cmd=" line is a WARN: send the log)
+    - Rust agreed with every song-start decision
+    - whether an external drive went to sleep, and whether any song had to wait for a slow drive

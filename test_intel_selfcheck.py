@@ -137,6 +137,38 @@ class LogTests(unittest.TestCase):
         self.assertIn("KaraFun's page stopped: 1 time", out)
         self.assertEqual(r.counts["FAIL"], 0)
 
+    def test_host_edit_mismatches_start_mismatches_and_a_sleeping_drive_are_warned_about(self):
+        text = GOOD_LOG + "[22:00:00] [INFO] [QUEUE-STATE-SHADOW] MISMATCH cmd=move_singer rows differ\n" \
+                          "[22:00:01] [INFO] [START-SHADOW] MISMATCH route python=mp3 rust=cdg\n" \
+                          "[22:00:02] [INFO] [DRIVE-KEEPALIVE] /Volumes/Transcend answered in 530 ms (it was asleep)\n" \
+                          "[22:00:03] [INFO] [DRIVE-GATE] a.cdg not read yet after 150 ms; waiting on a worker (screen stays live)\n" \
+                          "[22:00:04] [INFO] [DRIVE-GATE] gave up on '/Volumes/T/a.cdg' after 30 s; song kept in queue\n"
+        r = sc.Report()
+        sc.check_log(r, self.home(text), "1.0.4.5")
+        out = "\n".join(r.lines)
+        self.assertIn("1 host queue edit(s) where Rust differed from Python (move_singer)", out)
+        self.assertIn("1 song-start mismatch", out)
+        self.assertIn("an external drive was asleep on 1 keepalive read(s) (worst 530 ms)", out)
+        self.assertIn("songs that waited for a slow drive: 1; gave up on 1", out)
+        self.assertEqual(r.counts["FAIL"], 0, out)
+
+    def test_a_clean_show_says_rust_matched_on_edits_and_starts(self):
+        r = sc.Report()
+        sc.check_log(r, self.home(GOOD_LOG), "1.0.4.5")
+        out = "\n".join(r.lines)
+        self.assertIn("Rust matched Python on every host queue edit", out)
+        self.assertIn("Rust agreed with every song-start decision", out)
+
+    def test_old_saved_analysis_engine_and_keepalive_are_warned_about(self):
+        s = {k: True for k in sc.EXPECTED_ON}
+        s.update({"songend_gates_default_on_migrated": True, "analysis_engine": "libmpv", "drive_keepalive_seconds": 25})
+        d = Path(tempfile.mkdtemp()); (d / "settings.json").write_text(json.dumps(s))
+        r = sc.Report(); sc.check_settings(r, d)
+        out = "\n".join(r.lines)
+        self.assertIn("library analysis engine: libmpv", out)
+        self.assertIn("external-drive keepalive every 25 s", out)
+        self.assertGreaterEqual(r.counts["WARN"], 2, out)
+
     def test_no_log_is_a_warning(self):
         r = sc.Report()
         sc.check_log(r, Path(tempfile.mkdtemp()), "1.0.4.5")

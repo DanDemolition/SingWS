@@ -144,3 +144,93 @@ class PresentPathCacheTests(unittest.TestCase):
         for i in range(200):
             M._note_path_present(f"/p/{i}")
         self.assertLessEqual(len(M._PRESENT_PATHS), 64)
+
+
+class DriveGateTests(unittest.TestCase):
+    """A hung drive froze the screen for 10 s at song start (2026-12-18). If no worker has read the song's files lately, the start waits for a worker."""
+
+    def setUp(self):
+        M._WARM_PATHS.clear()
+
+    def test_a_song_nobody_has_read_needs_the_gate_and_a_read_one_does_not(self):
+        self.assertTrue(M._drive_gate_needed("/Volumes/T/a.cdg"))
+        M._note_path_warm("/Volumes/T/a.cdg")
+        self.assertTrue(M._drive_gate_needed("/Volumes/T/a.cdg"))   # its mp3 is still cold
+        M._note_path_warm("/Volumes/T/a.mp3")
+        self.assertFalse(M._drive_gate_needed("/Volumes/T/a.cdg"))
+
+    def test_zips_and_relative_paths_never_gate(self):
+        self.assertFalse(M._drive_gate_needed("/Volumes/T/a.zip"))
+        self.assertFalse(M._drive_gate_needed("a.cdg"))
+        self.assertFalse(M._drive_gate_needed(""))
+
+    def test_the_warm_answer_expires(self):
+        M._note_path_warm("/x/y.mp4")
+        M._WARM_PATHS["/x/y.mp4"] -= M._WARM_TTL_S + 1
+        self.assertTrue(M._drive_gate_needed("/x/y.mp4"))
+
+    def test_the_worker_reads_the_files_marks_them_warm_and_reports_done(self):
+        with tempfile.TemporaryDirectory() as d:
+            cdg, mp3 = os.path.join(d, "s.cdg"), os.path.join(d, "s.mp3")
+            for p in (cdg, mp3):
+                with open(p, "wb") as fh:
+                    fh.write(b"x" * 100)
+            st = M._drive_gate_begin(cdg)
+            self.assertTrue(st.done.wait(5))
+            self.assertTrue(st.ok)
+            self.assertFalse(M._drive_gate_needed(cdg))
+
+    def test_a_missing_file_still_finishes_but_is_not_ok_or_warm(self):
+        st = M._drive_gate_begin("/nonexistent-dir/none.mp4")
+        self.assertTrue(st.done.wait(5))
+        self.assertFalse(st.ok)
+        self.assertTrue(M._drive_gate_needed("/nonexistent-dir/none.mp4"))
+
+    def _fake_app(self):
+        app = unittest.mock.MagicMock()
+        app._mp3g_prepare_then_play_next = "/x/s.cdg"
+        app._next_in_progress = True
+        app._drive_gate_text = "Waiting"
+        app.settings = {}
+        return app
+
+    def test_the_poll_resumes_the_start_once_the_worker_is_done(self):
+        app = self._fake_app()
+        st = M._DriveRead(); st.ok = True; st.done.set()
+        with unittest.mock.patch.object(M.QTimer, "singleShot") as ss:
+            M.KaraokeApp._drive_gate_poll(app, st, "/x/s.cdg", time.monotonic() + 30)
+        self.assertEqual(app._mp3g_prepare_then_play_next, "")
+        self.assertFalse(app._next_in_progress)
+        self.assertEqual(app._drive_gate_pass, "/x/s.cdg")
+        ss.assert_called_once()
+        ss.call_args[0][1]()
+        app.play_next_file.assert_called_once_with(skip_confirmation=True, command_source="drive_resume")
+
+    def test_the_poll_keeps_waiting_without_blocking(self):
+        app = self._fake_app()
+        st = M._DriveRead()
+        with unittest.mock.patch.object(M.QTimer, "singleShot") as ss:
+            M.KaraokeApp._drive_gate_poll(app, st, "/x/s.cdg", time.monotonic() + 30)
+        self.assertEqual(ss.call_args[0][0], 150)
+        app.play_next_file.assert_not_called()
+        self.assertEqual(app._mp3g_prepare_then_play_next, "/x/s.cdg")
+
+    def test_the_poll_gives_up_after_the_deadline_and_releases_play(self):
+        app = self._fake_app()
+        st = M._DriveRead()
+        with unittest.mock.patch.object(M.QMessageBox, "warning") as warn:
+            M.KaraokeApp._drive_gate_poll(app, st, "/x/s.cdg", time.monotonic() - 1)
+        warn.assert_called_once()
+        self.assertEqual(app._mp3g_prepare_then_play_next, "")
+        self.assertFalse(app._next_in_progress)
+        app._set_play_control_starting.assert_called_with(False)
+        app.play_next_file.assert_not_called()
+
+    def test_the_resume_pass_skips_the_gate_once_and_the_setting_turns_it_off(self):
+        app = self._fake_app()
+        app._drive_gate_pass = "/x/s.cdg"
+        self.assertFalse(M.KaraokeApp._drive_gate_applies(app, "/x/s.cdg"))
+        self.assertEqual(app._drive_gate_pass, "")
+        self.assertTrue(M.KaraokeApp._drive_gate_applies(app, "/x/s.cdg"))
+        app.settings = {"drive_ready_gate": False}
+        self.assertFalse(M.KaraokeApp._drive_gate_applies(app, "/x/s.cdg"))

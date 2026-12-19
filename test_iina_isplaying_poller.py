@@ -15,8 +15,27 @@ class FakeLib:
     def singws_bridge_pause(self, h): self.state = 0
 
 
+_MADE = []
+
+
+def stop_all_pollers():
+    """Each test leaves a poller thread polling its FakeLib every 150 ms for as long as the process lives (the plugin stays 'loaded'). Those leaked threads were
+    still running when test_rotation_rail_scroll segfaulted in the full suite (2026-12-19), so end them: a destroyed FakeLib makes its poll loop return."""
+    while _MADE:
+        p = _MADE.pop()
+        try:
+            p.api.lib.destroyed = True
+            p._loaded = False
+            t = p._poller
+            if t is not None:
+                t.join(2.0)
+        except Exception:
+            pass
+
+
 def make(lib):
     p = m.MpvPlaybackPlugin.__new__(m.MpvPlaybackPlugin)
+    _MADE.append(p)
     p.api = mock.Mock(lib=lib); p.log = lambda *_: None
     p._handle = object(); p._loaded = True
     p._lock = threading.RLock(); p._poll_lock = threading.Lock(); p._playing_cache = None; p._cmd_time = 0.0; p._poller = None
@@ -24,6 +43,9 @@ def make(lib):
 
 
 class PollerTests(unittest.TestCase):
+    def tearDown(self):
+        stop_all_pollers()
+
     def test_gui_thread_uses_fresh_cache_not_the_slow_call(self):
         lib = FakeLib(delay=0.2); p = make(lib)
         p.isPlaying()                         # first call: direct (no cache yet), starts the poller

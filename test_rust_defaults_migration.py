@@ -63,7 +63,7 @@ class RustEvidenceDefaultsTests(unittest.TestCase):
         saved.update({"shell_commands": "off", "rust_evidence_defaults_migrated": True, "waitlist_snapshot_default_on_migrated": True,
                       "karafun_web_engine_rust_default_migrated": True,
                       "shell_commands_apply_default_migrated": True, "songend_gates_default_on_migrated": True,
-                      "queue_state_all_on_migrated": True})
+                      "queue_state_all_on_migrated": True, "rust_testing_defaults_migrated": True})
         before = dict(saved)
         self.assertFalse(self.mod._migrate_rust_evidence_defaults(saved))
         self.assertEqual(saved, before)
@@ -139,3 +139,32 @@ class RustEvidenceDefaultsTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+
+class RustTestingDefaultsMigration(unittest.TestCase):
+    """2026-12-19: a profile that kept the old analysis_engine "libmpv" or the old 25 s keepalive is moved to today's defaults, once."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = load()
+
+    def _done_except_new(self):
+        return {"rust_evidence_defaults_migrated": True, "waitlist_snapshot_default_on_migrated": True, "karafun_web_engine_rust_default_migrated": True,
+                "shell_commands_apply_default_migrated": True, "songend_gates_default_on_migrated": True, "queue_state_all_on_migrated": True}
+
+    def test_libmpv_and_the_old_keepalive_move_once(self):
+        saved = self._done_except_new()
+        saved.update({"analysis_engine": "libmpv", "drive_keepalive_seconds": 25})
+        self.assertTrue(self.mod._migrate_rust_evidence_defaults(saved))
+        self.assertEqual(saved["analysis_engine"], "rust")
+        self.assertEqual(saved["drive_keepalive_seconds"], 8)
+        saved["analysis_engine"] = "libmpv"          # the operator chooses libmpv again afterwards
+        saved["drive_keepalive_seconds"] = 30
+        self.assertFalse(self.mod._migrate_rust_evidence_defaults(saved))
+        self.assertEqual((saved["analysis_engine"], saved["drive_keepalive_seconds"]), ("libmpv", 30))
+
+    def test_shadow_and_a_short_keepalive_are_left_alone(self):
+        saved = self._done_except_new()
+        saved.update({"analysis_engine": "shadow", "drive_keepalive_seconds": 5})
+        self.assertTrue(self.mod._migrate_rust_evidence_defaults(saved))
+        self.assertEqual((saved["analysis_engine"], saved["drive_keepalive_seconds"]), ("shadow", 5))

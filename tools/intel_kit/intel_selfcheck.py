@@ -31,7 +31,8 @@ LIBS = ["libsingws_dsp_ffi.dylib", "libsingws_bgm_ffi.dylib", "libsingws_mpv_bri
 EXPECTED_ON = ["transport_shadow", "transport_drive", "transport_drive_media_end", "transport_drive_watchdog", "queue_shadow", "plan_shadow", "plan_shadow_live", "start_shadow", "start_drive",
                "settings_shadow", "store_shadow", "wire_shadow", "platform_shadow", "logpack_shadow", "settings_migrate_shadow", "songend_shadow", "songend_drive_prestart",
                "songend_drive_floors", "songend_drive_gates", "songend_drive_steps", "relay_msg_shadow", "net_slice_shadow", "queue_state_shadow", "update_shadow", "phrase_shadow",
-               "publish_live_state", "mac_shim_keep_awake", "karafun_prewarm"]
+               "publish_live_state", "mac_shim_keep_awake", "karafun_prewarm", "queue_drive", "plan_drive", "store_drive", "wire_drive", "queue_state_shadow_waitlist",
+               "keep_library_drives_awake", "prewarm_next_song_file", "drive_ready_gate", "waitlist_snapshot", "status_snapshot"]
 
 # lines the newest launch should have written (pattern, what it proves)
 LAUNCH_LINES = [
@@ -281,8 +282,16 @@ def check_settings(r: Report, home: Path) -> dict:
     (r.passed if engine == "rust" else r.warn)(f"KaraFun player engine: {engine}" + ("" if engine == "rust" else " (the Rust driver is the default; 'python' is the fallback)"))
     cmds = s.get("shell_commands", "apply")
     (r.passed if cmds == "apply" else r.warn)(f"phone/DAW queue commands: {cmds}")
-    qd = s.get("queue_state_driver", "dry_run")
-    r.note(f"queue_state_driver = {qd} (dry_run is intended until a clean show)")
+    qd = s.get("queue_state_driver", "apply")
+    (r.passed if qd == "apply" else r.warn)(f"queue-state driver: {qd}" + ("" if qd == "apply" else " ('apply' is the default since 1.0.4.8: Rust removes requests the host deleted)"))
+    ae = s.get("analysis_engine", "rust")
+    (r.passed if ae in ("rust", "shadow") else r.warn)(f"library analysis engine: {ae}" + ("" if ae in ("rust", "shadow") else " (an old saved value; 1.0.5.2 moves it to 'rust' once)"))
+    ka = s.get("drive_keepalive_seconds", 8)
+    try:
+        ka_ok = float(ka) <= 8.0
+    except (TypeError, ValueError):
+        ka_ok = False
+    (r.passed if ka_ok else r.warn)(f"external-drive keepalive every {ka} s" + ("" if ka_ok else " (8 s or less keeps a USB drive from sleeping; 1.0.5.2 moves an older value once)"))
     return s
 
 
@@ -321,6 +330,19 @@ def check_log(r: Report, home: Path, expect_version: str) -> None:
     (r.passed if declined == 0 else r.fail)("no KaraFun song was refused by the song machine" if declined == 0 else f"{declined} KaraFun song(s) refused by the song machine ('declined'): send the log")
     disagree = len(re.findall(r"\[SONGEND-DRIVE\].*disagreement=1", since))
     (r.passed if disagree == 0 else r.warn)("Rust and Python never disagreed about a song-end decision" if disagree == 0 else f"{disagree} song-end disagreement(s) (Python's answer was used): send the log")
+    cmd_bad = re.findall(r"\[QUEUE-STATE-SHADOW\] MISMATCH cmd=(\w+)", since)
+    (r.passed if not cmd_bad else r.warn)("Rust matched Python on every host queue edit (move/remove/skip)" if not cmd_bad else f"{len(cmd_bad)} host queue edit(s) where Rust differed from Python ({', '.join(sorted(set(cmd_bad)))}): send the log")
+    start_bad = len(re.findall(r"\[START-SHADOW\] MISMATCH", since))
+    (r.passed if start_bad == 0 else r.warn)("Rust agreed with every song-start decision" if start_bad == 0 else f"{start_bad} song-start mismatch(es): send the log")
+    asleep = re.findall(r"\[DRIVE-KEEPALIVE\] (\S+) answered in (\d+) ms \(it was asleep\)", since)
+    if asleep:
+        r.warn(f"an external drive was asleep on {len(asleep)} keepalive read(s) (worst {max(int(m) for _v, m in asleep)} ms): try another USB port or cable, or a powered hub")
+    elif re.search(r"\[DRIVE-KEEPALIVE\] started", since):
+        r.passed("the external-drive keepalive ran and no drive was asleep")
+    waits = len(re.findall(r"\[DRIVE-GATE\] .* waiting on a worker", since))
+    gave_up = len(re.findall(r"\[DRIVE-GATE\] gave up", since))
+    if waits or gave_up:
+        (r.warn if gave_up else r.note)(f"songs that waited for a slow drive: {waits}" + (f"; gave up on {gave_up} after 30 s (the song stayed in the queue)" if gave_up else ""))
     gone = re.findall(r"not checked so far: (.*)", since)
     if gone:
         r.note("queue-state shadow skips: " + gone[-1][:160])

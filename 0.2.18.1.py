@@ -4049,11 +4049,65 @@ def _path_exists_cached(path: str) -> bool:
     return os.path.exists(path)
 
 
-def _prewarm_read_file(path: str, max_bytes: int = 8 * 1024 * 1024):
+_WARM_PATHS: dict = {}             # path -> time.monotonic() when a worker finished reading its first MB from the drive
+_WARM_TTL_S = 600.0
+_DRIVE_GATE_TIMEOUT_S = 30.0
+
+
+def _note_path_warm(path: str) -> None:
+    try:
+        _WARM_PATHS[str(path)] = time.monotonic()
+        if len(_WARM_PATHS) > 64:
+            for k in sorted(_WARM_PATHS, key=_WARM_PATHS.get)[:32]:
+                _WARM_PATHS.pop(k, None)
+    except Exception:
+        pass
+
+
+def _path_is_warm(path: str) -> bool:
+    try:
+        t = _WARM_PATHS.get(str(path))
+        return t is not None and (time.monotonic() - t) < _WARM_TTL_S
+    except Exception:
+        return False
+
+
+def _drive_gate_paths(path: str) -> list:
+    """The files a song start will open: the song itself and, for a .cdg, its audio. Names only; never touches the drive."""
+    out = [str(path)]
+    base, ext = os.path.splitext(str(path))
+    if ext.lower() == ".cdg":
+        out.append(base + ".mp3")
+    return out
+
+
+def _drive_gate_needed(path: str) -> bool:
+    """True when a worker has not read this song's files recently, i.e. the first open in the start path might hit a sleeping or hung drive."""
+    p = str(path or "")
+    if not p.startswith("/") or p.lower().endswith(".zip"):
+        return False
+    return not all(_path_is_warm(one) for one in _drive_gate_paths(p))
+
+
+class _DriveRead:
+    """Result of one background read; `done` is set when the worker is finished, `ok` says whether it could read the files."""
+    def __init__(self):
+        self.done = threading.Event()
+        self.ok = False
+
+
+def _drive_gate_begin(path: str) -> "_DriveRead":
+    state = _DriveRead()
+    threading.Thread(target=_prewarm_read_file, args=(path,), kwargs={"state": state}, name="song-drive-gate", daemon=True).start()
+    return state
+
+
+def _prewarm_read_file(path: str, max_bytes: int = 8 * 1024 * 1024, state=None):
     """Read the first few MB of `path` and its paired .mp3 so the drive is awake and the data is in the page cache.
     Worker thread only; never raises."""
     t0 = time.monotonic()
     got = 0
+    ok = False
     try:
         paths = [path]
         base, ext = os.path.splitext(path)
@@ -4072,12 +4126,17 @@ def _prewarm_read_file(path: str, max_bytes: int = 8 * 1024 * 1024):
                         break
                     got += len(chunk)
                     left -= len(chunk)
+            _note_path_warm(one)
+        ok = True
     except Exception:
         pass
     try:
         _diag(f"[PREWARM] {os.path.basename(path)} read {got // 1024} KB in {int((time.monotonic() - t0) * 1000)}ms")
     except Exception:
         pass
+    if state is not None:
+        state.ok = ok
+        state.done.set()
 
 
 def _volume_root(path: str) -> str:
@@ -4511,6 +4570,20 @@ def _migrate_rust_evidence_defaults(settings) -> bool:
             settings["queue_state_driver"] = "apply"
         settings["queue_state_all_on_migrated"] = True
         changed = True
+    # One time (2026-12-19, operator: "switch on everything we can safely switch on for rust testing"): two saved values were left behind by older defaults.
+    # analysis_engine "libmpv" was the default until 2026-10-10 and profiles kept it, so the Rust analyzer never ran there (it matched libmpv on every real file
+    # and falls back to libmpv on any trouble); drive_keepalive_seconds 25 was the default until 1.0.5.2 and a sleeping USB drive still stalled the screen at that
+    # interval. "shadow" and "off" choices, and any keepalive of 8 s or less, are never touched, and the operator can change either again afterwards.
+    if not bool(settings.get("rust_testing_defaults_migrated", False)):
+        if str(settings.get("analysis_engine", "rust") or "rust").strip().lower() == "libmpv":
+            settings["analysis_engine"] = "rust"
+        try:
+            if float(settings.get("drive_keepalive_seconds", 8) or 8) > 8.0:
+                settings["drive_keepalive_seconds"] = 8
+        except (TypeError, ValueError):
+            settings["drive_keepalive_seconds"] = 8
+        settings["rust_testing_defaults_migrated"] = True
+        changed = True
     return changed
 
 
@@ -4641,6 +4714,8 @@ DEFAULTS = {
     "queue_state_shadow": True,
     "queue_state_shadow_waitlist": True,   # also check reconciles while the waitlist is on (on by default 2026-12-08; queue_state_shadow.py)
     "queue_state_all_on_migrated": False,
+    "rust_testing_defaults_migrated": False,   # one-time: a saved analysis_engine "libmpv" moved to "rust", a keepalive over 8 s moved to 8 (2026-12-19)
+    "drive_ready_gate": True,   # read a song's files on a worker before the start touches them, so a sleeping or hung drive cannot freeze the screen (2026-12-19)
     "queue_state_driver": "apply",   # off | dry_run | apply: with the shadow on, act on requests the host removed that the app's queue still holds (queue_state_shadow.py)
     # Stage E shadow: after the update check decides whether an update is available, a separate low-priority process (a Rust helper) is given the same manifest/release,
     # version and machine and [UPDATE-SHADOW] logs ONLY a different answer. The app's own decision is always the one used; the helper has no network or file code.
@@ -58457,7 +58532,7 @@ class KaraokeApp(QWidget):
             return False
         # A ZIP song is prepared first: the start rolls back ("zip_prepare_pending") and play_next_file is called again as "zip_resume". That second call is the SAME start,
         # whose animation already played (2026-11-20 Intel show: 37 of 51 starts showed the animation twice and waited 6 s). Never hold a resume, nor a call right after a hold.
-        if command_source == "zip_resume" or (time.monotonic() - float(state.get("_start_hold_done_at", 0.0) or 0.0)) < 30.0:
+        if command_source in ("zip_resume", "drive_resume") or (time.monotonic() - float(state.get("_start_hold_done_at", 0.0) or 0.0)) < 30.0:
             return False
         if state.get("_start_hold_pending"):
             _diag("[START-HOLD] ignored: a start is already waiting for its animation")
@@ -58722,6 +58797,48 @@ class KaraokeApp(QWidget):
                 _plan.plan_route(route, song_info, facts)
         except Exception:
             pass
+
+    def _drive_gate_applies(self, path) -> bool:
+        """Whether this start should first read the song's files on a worker. Not again for the resume that follows a wait."""
+        try:
+            if not bool(self.settings.get("drive_ready_gate", True)):
+                return False
+            if str(getattr(self, "_drive_gate_pass", "") or "") == str(path or ""):
+                self._drive_gate_pass = ""
+                return False
+            return _drive_gate_needed(path)
+        except Exception:
+            return False
+
+    def _drive_gate_poll(self, state, path: str, deadline: float):
+        """Runs on the UI thread every 150 ms while a worker reads the song's files. Never touches the drive itself."""
+        text = str(getattr(self, "_drive_gate_text", "") or "")
+        if state.done.is_set():
+            self._mp3g_prepare_then_play_next = ""
+            self._next_in_progress = False
+            self._drive_gate_pass = path
+            try:
+                self._clear_processing_text_if_matches(text)
+            except Exception:
+                pass
+            _diag(f"[DRIVE-GATE] {os.path.basename(path)} readable={int(bool(state.ok))}; starting")
+            QTimer.singleShot(0, lambda: self.play_next_file(skip_confirmation=True, command_source="drive_resume"))
+            return
+        if time.monotonic() >= deadline:
+            self._mp3g_prepare_then_play_next = ""
+            self._next_in_progress = False
+            self._set_play_control_starting(False)
+            try:
+                self._clear_processing_text_if_matches(text)
+            except Exception:
+                pass
+            _diag(f"[DRIVE-GATE] gave up on {path!r} after {int(_DRIVE_GATE_TIMEOUT_S)} s; song kept in queue")
+            try:
+                QMessageBox.warning(self, "Drive not responding", f"The drive holding this song did not answer in {int(_DRIVE_GATE_TIMEOUT_S)} seconds:\n\n{path}\n\nThe song is still in the queue. Check the drive's cable and power, then press Play again.")
+            except Exception:
+                pass
+            return
+        QTimer.singleShot(150, lambda: self._drive_gate_poll(state, path, deadline))
 
     @_perf_timed("ui_songstart_play_next")
     def play_next_file(self, skip_confirmation=False, *, command_source="internal"):
@@ -59004,6 +59121,24 @@ class KaraokeApp(QWidget):
                 except Exception:
                     pass
                 return
+            # Stuck-drive guard. The first open of a song's files that happens on this thread can wait for a sleeping or hung external drive for
+            # many seconds (James, 2026-12-18: 10 s with the whole screen frozen). If no worker has read this song's files lately, read them on
+            # a worker first. A healthy drive answers within the short wait below and nothing changes; a slow one is waited for off this thread,
+            # with the queue restored and Play held exactly as for an uncached ZIP.
+            if self._drive_gate_applies(primary_path):
+                self._drive_gate_pass = ""
+                _gate_state = _drive_gate_begin(primary_path)
+                if not _gate_state.done.wait(0.15):
+                    _diag(f"[DRIVE-GATE] {os.path.basename(str(primary_path))} not read yet after 150 ms; waiting on a worker (screen stays live)")
+                    _restore_play_transaction("drive_wait", clear_gate=False)
+                    self._mp3g_prepare_then_play_next = str(primary_path)
+                    self._drive_gate_text = f"Waiting for the drive… {os.path.basename(str(primary_path))}"
+                    try:
+                        self._set_processing_text(self._drive_gate_text)
+                    except Exception:
+                        pass
+                    self._drive_gate_poll(_gate_state, str(primary_path), time.monotonic() + _DRIVE_GATE_TIMEOUT_S)
+                    return
             break
 
         # Keep this song in ETA while it is actively playing.

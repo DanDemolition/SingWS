@@ -421,6 +421,43 @@ class ShowCriticalRegressionTests(unittest.TestCase):
         self.assertEqual(len(app.created_transports), 1)
         self.assertEqual(app._current_karaoke_singer_name, "Manual")
 
+    def test_a_slow_drive_is_waited_for_off_the_ui_thread_and_the_song_then_starts(self):
+        """2026-12-18: a hung external drive froze the screen for 10 s at song start. The start now waits for a worker read, keeping the queue and Play held."""
+        app = self.playback_app([self.singer("Slow Drive"), self.singer("Untouched")])
+        app.settings = {}
+        app._drive_gate_pass = ""
+        app._drive_gate_text = ""
+        self.singws._WARM_PATHS.clear()
+        state = self.singws._DriveRead()
+        queue_before = [s["name"] for s in app.queue]
+        timers = []                                                   # the Qt event loop, by hand: (delay_ms, callback)
+
+        def pump():
+            for item in [t for t in timers if t[0] == 0]:          # only the zero-delay resume; other timers belong to unrelated UI code
+                timers.remove(item)
+                item[1]()
+
+        with mock.patch.object(self.singws.os.path, "exists", return_value=True), \
+             mock.patch.object(self.singws, "_drive_gate_begin", return_value=state), \
+             mock.patch.object(self.singws.QTimer, "singleShot", side_effect=lambda ms, cb: timers.append((ms, cb))):
+            app.play_next_file()
+            self.assertEqual(len(app.created_transports), 0)          # nothing opened yet
+            self.assertEqual([s["name"] for s in app.queue], queue_before)
+            self.assertTrue(app._mp3g_prepare_then_play_next)         # Play stays held
+            polls = [t for t in timers if t[0] == 150]
+            self.assertEqual(len(polls), 1)                           # a poll is scheduled; the UI thread is not blocked
+            timers.remove(polls[0])
+            polls[0][1]()                                             # worker still busy: polls again, starts nothing
+            self.assertEqual(len(app.created_transports), 0)
+            self.assertEqual(len([t for t in timers if t[0] == 150]), 1)
+            state.ok = True
+            state.done.set()
+            # the poll that sees the worker finished schedules the resume
+            self.singws.KaraokeApp._drive_gate_poll(app, state, "/Slow Drive.mp3", 1e18)
+            pump()
+        self.assertEqual(len(app.created_transports), 1)
+        self.assertEqual(app._mp3g_prepare_then_play_next, "")
+
     def test_multiple_consecutive_skips_announce_only_first_playable_singer(self):
         app = self.playback_app([
             self.singer("Skip One", skipped=True),
