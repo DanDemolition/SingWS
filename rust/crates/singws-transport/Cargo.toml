@@ -2,6 +2,7 @@
 name = "singws-transport"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "Pure song-lifecycle state machine for SingWS (no I/O, no clock). Shadow-mode reference for the end-of-song / KaraFun completion rules."
 publish = false
 

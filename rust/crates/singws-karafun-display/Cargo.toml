@@ -2,6 +2,7 @@
 name = "singws-karafun-display"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-only"
 description = "KaraFun's web player drawn straight on the graphics chip: Chromium (CEF) runs inside this program with no window of its own, each frame arrives as an IOSurface and is shown in a native window with no copy and no JPEG. Same JSON-line commands and messages as singws-karafun-web. Based on the approach of SingWS 2's karafun_cef.rs."
 publish = false
 

@@ -2,6 +2,7 @@
 name = "singws-uimodel"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "Toolkit-free view models for the Rust-owned UI (Stage E). Panel 1: read-only song library search, equal to song_index.search_songs(fuzzy=False). No Qt, no writes."
 publish = false
 

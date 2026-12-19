@@ -2,6 +2,7 @@
 name = "singws-relaymsg"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-only"
 description = "Stage E: the Rust counterpart of the host's outgoing relay message builders (playback_tick, state, queue, chat in _publish_host_state_ws). Pure functions plus a JSON CLI; the app runs it only as a log-only shadow (setting relay_msg_shadow) and never uses its answer."
 publish = false
 

@@ -2,6 +2,7 @@
 name = "singws-relay"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "Pure WebSocket relay logic for SingWS: the relay URL (as Qt builds it), incoming message classification, and the reconnect/lifecycle state machine of RelayRequestWorker and HostControlRelayWorker. No sockets, no timers, no networking dependency."
 publish = false
 

@@ -2,6 +2,7 @@
 name = "singws-db"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "Read-only SQLite access for SingWS compatibility proofs: schema, table dumps and guarded SELECTs, with values encoded exactly so Python and Rust results can be compared. Not linked into the app."
 publish = false
 

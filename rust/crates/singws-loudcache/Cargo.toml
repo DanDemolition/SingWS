@@ -2,6 +2,7 @@
 name = "singws-loudcache"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-only"
 description = "Offline port of the loudness cache rules in 0.2.18.1.py (_loudness_gain_from_lufs, loudness_info_cached, loudness_gain_db_cached, loudness_failed_cached, _loudness_mark_failed's record, and the cache + checkpoint replay of _loudness_load_cache). Pure: values in, values out. Proof only: Python still owns the cache; tools/loudcache_parity.py compares both."
 publish = false
 

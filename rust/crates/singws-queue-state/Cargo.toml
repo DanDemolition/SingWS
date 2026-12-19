@@ -2,6 +2,7 @@
 name = "singws-queue-state"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-only"
 description = "Stage B: the queue/request/rotation/tombstone state machine of the host app, driven by the event schema of tools/queue_event_replay.py (docs/design/stage-b-queue-replay.md). Pure (no I/O, logical clock); reuses singws-queue for the admission rule. Shadow/parity only: the Python queue stays authoritative."
 publish = false
 

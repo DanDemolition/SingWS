@@ -2,6 +2,7 @@
 name = "singws-misc"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-only"
 description = "Small pure rules of the app that need no crate of their own, each checked against the app's own Python: LocationFixCollector. Proof only: Python still runs them."
 publish = false
 

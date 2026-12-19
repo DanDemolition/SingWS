@@ -2,6 +2,7 @@
 name = "singws-plan"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "Pure transition-planning rules for SingWS (no I/O, no clock): audio boundaries, fade estimate, BGM window and crossfade length, verified karaoke end. Shadow-mode reference for transition_analysis.py."
 publish = false
 

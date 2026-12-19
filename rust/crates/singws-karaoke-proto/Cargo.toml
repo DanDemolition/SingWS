@@ -2,6 +2,7 @@
 name = "singws-karaoke-proto"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "Offline harness for the karaoke start/follow protocol state machine of the Rust shell (singws-shell/src/karaoke_proto.rs, included by path so it builds without Qt). Its JSON scenario runner is the Rust side of tools/karaoke_transport_parity.py. Nothing here drives playback."
 publish = false
 

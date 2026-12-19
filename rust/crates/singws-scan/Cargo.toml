@@ -2,6 +2,7 @@
 name = "singws-scan"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "Stage E: the library scan (`_build_library_scan_result`, full mode), filename parsing and the ZIP/MP3 duration hint, proven against the app's own Python. Temp databases only (through singws-dbw). Not linked into the app; the app may run the CLI as a log-only shadow (setting scan_engine = shadow)."
 publish = false
 

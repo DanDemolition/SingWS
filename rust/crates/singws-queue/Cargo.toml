@@ -2,6 +2,7 @@
 name = "singws-queue"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "Pure queue/request admission rules for SingWS (no I/O, no clock): host removal is authoritative, ids are permanent, oldest duplicate wins. Shadow-mode reference."
 publish = false
 

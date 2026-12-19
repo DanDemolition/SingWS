@@ -2,6 +2,7 @@
 name = "singws-phrase"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-only"
 description = "Offline Rust port of phrase_detect.py's waveform-editor analysis: waveform peaks, RMS envelope, suggested start, tempo and beat grid, structural sections. numpy/scipy's float32 FFTs cannot be reproduced bit for bit, so the proof (tools/phrase_parity.py) is a tolerance one, with the agreement rate reported. Proof only: Python still runs the editor."
 publish = false
 

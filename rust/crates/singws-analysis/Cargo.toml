@@ -2,6 +2,7 @@
 name = "singws-analysis"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "Prototype: loudness, sample peak and silence-boundary analysis for SingWS library files (not used by the app yet)."
 publish = false
 

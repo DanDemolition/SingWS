@@ -2,6 +2,7 @@
 name = "singws-cdg"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "Stage E: a CD+G (karaoke graphics) decoder. Frame-exact against FFmpeg's cdgraphics decoder, which is what libmpv draws CDG with in the app. Pure Rust; the only dependency is unicode-normalization (NFC for the track-name port)."
 publish = false
 

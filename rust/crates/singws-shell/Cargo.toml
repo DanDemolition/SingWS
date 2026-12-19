@@ -2,6 +2,7 @@
 name = "singws-shell"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "Stage E: the Rust-owned Qt Quick shell. Panel 1 = read-only song library. Runs next to the PyQt app (it never writes) until the shell selector can replace it."
 publish = false
 

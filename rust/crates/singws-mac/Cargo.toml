@@ -2,6 +2,7 @@
 name = "singws-mac"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-only"
 description = "Stage E step 1: the macOS platform shim (keep-awake, frontmost app, Accessibility trust, AppleScript runner, one-shot location) behind a small C ABI and a probe CLI. Not linked into the app; the app may run the CLI as a log-only shadow (setting platform_shadow)."
 publish = false
 

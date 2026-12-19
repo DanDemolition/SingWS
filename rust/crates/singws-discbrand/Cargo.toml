@@ -2,6 +2,7 @@
 name = "singws-discbrand"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-only"
 description = "Offline port of the karaoke disc / brand matching rules of 0.2.18.1.py (aliases, canonical brand, priority lists, which disc version a request gets, the brand picker list, the library brand scan report). Pure. Proof only: Python still decides; tools/discbrand_parity.py compares both."
 publish = false
 

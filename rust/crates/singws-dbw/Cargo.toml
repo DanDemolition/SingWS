@@ -2,6 +2,7 @@
 name = "singws-dbw"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "SQLite WRITE paths of song_index.py and phrase_markers.py (schema, rebuild, incremental update, BPM cache, markers) reproduced for logical-equivalence proofs against Python-built databases. Temp databases only: the CLI refuses any path outside the system temp dir. Not linked into the app."
 publish = false
 

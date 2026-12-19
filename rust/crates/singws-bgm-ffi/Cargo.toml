@@ -2,6 +2,7 @@
 name = "singws-bgm-ffi"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "C ABI over the Rust background-music engine (singws-bgm): the Python adapter rust_bgm_engine.py loads this with ctypes."
 publish = false
 

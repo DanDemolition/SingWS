@@ -2,6 +2,7 @@
 name = "singws-bgm-policy"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-only"
 description = "Offline port of the DECISIONS of BackgroundMusicPlayer (0.2.18.1.py): playlist advance, the 500 ms scheduler, preload, adaptive crossfade, hold/fade sequencing. Pure (no I/O, no clock, no engine); replays the events of tools/bgm_policy_scenarios.py. Proof only: Rust drives nothing."
 publish = false
 

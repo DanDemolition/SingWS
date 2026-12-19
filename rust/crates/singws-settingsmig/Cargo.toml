@@ -2,6 +2,7 @@
 name = "singws-settingsmig"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-only"
 description = "Offline port of the one-off settings migrations that KaraokeApp.__init__ applies to a loaded settings.json (the *_migrated flags and their value rewrites). Pure: settings object in, settings object out. Proof only: Python still runs them; tools/settings_migrate_parity.py compares both on a large corpus."
 publish = false
 

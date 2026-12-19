@@ -2,6 +2,7 @@
 name = "singws-store"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "Byte-exact Python json.dumps compatible JSON writer for SingWS store files (key order, escaping, float repr, indentation). Foundation for moving settings/history/stats stores to Rust without changing their on-disk format."
 publish = false
 

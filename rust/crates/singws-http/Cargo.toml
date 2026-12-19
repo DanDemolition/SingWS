@@ -2,6 +2,7 @@
 name = "singws-http"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "Blocking HTTP sender for the SingWS server calls: requests are built by singws-wire (byte-exact with Python requests), sent with Python's per-call timeout semantics (connect timeout and per-read timeout) behind the same admission gate and in-flight accounting as network_lifecycle.ShutdownRequests. Not linked into the app yet."
 publish = false
 
