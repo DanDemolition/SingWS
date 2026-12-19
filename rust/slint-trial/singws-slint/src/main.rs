@@ -69,9 +69,9 @@ fn apply(app: &App, dir: &str, ui: &mut Ui) {
     app.set_wait_status(w.status.into());
     let mut items = Vec::new();
     for s in &w.sections {
-        items.push(WaitItem { is_header: true, key: s.key.as_str().into(), title: format!("{} ({})", s.title, s.rows.len()).into(), helper: s.helper.as_str().into(), text: SharedString::new(), first_time: false });
+        items.push(WaitItem { is_header: true, key: s.key.as_str().into(), title: format!("{} ({})", s.title, s.rows.len()).into(), helper: s.helper.as_str().into(), text: SharedString::new(), first_time: false, request_id: 0 });
         for r in &s.rows {
-            items.push(WaitItem { is_header: false, key: s.key.as_str().into(), title: SharedString::new(), helper: SharedString::new(), text: r.text.as_str().into(), first_time: r.first_time });
+            items.push(WaitItem { is_header: false, key: s.key.as_str().into(), title: SharedString::new(), helper: SharedString::new(), text: r.text.as_str().into(), first_time: r.first_time, request_id: r.request_id as i32 });
         }
     }
     let st = panels::status_view(dir, std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0));
@@ -142,6 +142,13 @@ fn main() {
       app.on_chat_set_tab(move |t| { { let mut u = u.borrow_mut(); u.chat_tab = t; u.chat_sure = false; } if let Some(a) = w.upgrade() { apply_chat(&a, &u.borrow(), &c.borrow()); } }); }
     { let (w, c, u) = (app.as_weak(), ctl.clone(), ui.clone());
       app.on_chat_pick(move |k| { { let mut u = u.borrow_mut(); u.host_key = k.to_string(); u.msg_id.clear(); } if let Some(a) = w.upgrade() { apply_chat(&a, &u.borrow(), &c.borrow()); } }); }
+    { let (w, c) = (app.as_weak(), ctl.clone());
+      app.on_set_setting(move |label, key, value| {
+          let v = match (key.as_str(), value.as_str()) { ("ticker_custom_enabled", "true") => serde_json::json!(true), ("ticker_custom_enabled", "false") => serde_json::json!(false), (_, t) => serde_json::json!(t) };
+          c.borrow().send_args(&label, "settings.set", &serde_json::json!({"key": key.to_string(), "value": v}));
+          if let Some(a) = w.upgrade() { apply_control(&a, &c.borrow()); } }); }
+    { let (w, c) = (app.as_weak(), ctl.clone());
+      app.on_wait_act(move |label, cmd, id| { c.borrow().send_args(&label, &cmd, &serde_json::json!({"request_id": id as i64})); if let Some(a) = w.upgrade() { apply_control(&a, &c.borrow()); } }); }
     { let (w, c, u) = (app.as_weak(), ctl.clone(), ui.clone());
       app.on_msg_pick(move |id| { { let mut u = u.borrow_mut(); u.msg_id = id.to_string(); u.host_key.clear(); } if let Some(a) = w.upgrade() { apply_chat(&a, &u.borrow(), &c.borrow()); } }); }
     { let (w, c, u) = (app.as_weak(), ctl.clone(), ui.clone());

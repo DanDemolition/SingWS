@@ -22,7 +22,7 @@ global Theme {
     pure public function tone(t: string) -> color { return t == "good" ? good : t == "warn" ? warn : t == "purple" ? purple : mute; }
 }
 
-export struct WaitItem { is-header: bool, key: string, title: string, helper: string, text: string, first-time: bool }
+export struct WaitItem { is-header: bool, key: string, title: string, helper: string, text: string, first-time: bool, request-id: int }
 export struct ChipItem { text: string, tone: string }
 export struct CheckItem { ok: bool, text: string }
 export struct RotItem { number: string, singer: string, combined: string, duet: bool }
@@ -153,6 +153,8 @@ export component App inherits Window {
     in property <string> chat-status; in property <[string]> chat-tabs; in property <[ChatEntry]> chat-items; in property <int> chat-tab; in property <string> chat-hint; in property <bool> chat-can-say; in property <bool> chat-sure;
     callback chat-set-tab(int); callback chat-pick(string); callback chat-say(string);
     in property <[PickItem]> msg-singers; callback msg-pick(string);
+    callback set-setting(string, string, string);
+    callback wait-act(string, string, int); in-out property <int> wait-sure: 0;
     in property <string> lib-status; in property <[LibItem]> lib-rows;
     callback lib-search(string); callback lib-add(int, string);
     in-out property <string> lib-singer;
@@ -194,6 +196,13 @@ export component App inherits Window {
                 }
             }
             if ticker-message != "" : Text { text: "Custom message: " + ticker-message; color: #c9c6e8; font-size: 13px; wrap: word-wrap; }
+            if c-enabled : HorizontalLayout {
+                spacing: 6px;
+                tk-box := SearchBox { placeholder: "Type a ticker message. Codes: %m_curSinger %curSong %nextSinger"; horizontal-stretch: 1; }
+                Btn { label: "Save message"; enabled: tk-box.text.character-count <= 200; clicked => { root.set-setting("Save ticker message", "ticker_custom_message", tk-box.text); } }
+                Btn { label: "Show on ticker"; clicked => { root.set-setting("Show the ticker message", "ticker_custom_enabled", "true"); } }
+                Btn { label: "Hide"; clicked => { root.set-setting("Hide the ticker message", "ticker_custom_enabled", "false"); } }
+            }
             ScrollView {
                 VerticalLayout {
                     spacing: 2px; alignment: start;
@@ -208,7 +217,7 @@ export component App inherits Window {
 
         if root.tab == 1 : VerticalLayout {
             spacing: 10px;
-            PageTitle { text: "WAITLIST (read-only: not connected to the app)"; }
+            PageTitle { text: c-enabled ? "WAITLIST" : "WAITLIST (read-only: not connected to the app)"; }
             Text { text: wait-status; color: Theme.text-dim; font-size: 12px; wrap: word-wrap; }
             ScrollView {
                 VerticalLayout {
@@ -222,9 +231,17 @@ export component App inherits Window {
                         accessible-label: it.is-header ? it.title : it.text;
                         inner := VerticalLayout {
                             padding: 8px; spacing: 2px;
+                            padding-right: (!it.is-header && c-enabled && it.request-id > 0 && (it.key == "waitlist" || it.key == "removed")) ? 170px : 8px;
                             if it.is-header : Text { text: it.title; color: Theme.text; font-size: 14px; font-weight: 600; }
                             if it.is-header && it.helper != "" : Text { text: it.helper; color: Theme.text-dim; font-size: 12px; overflow: elide; }
                             if !it.is-header : Text { text: it.text; color: #ffffff; font-size: 13px; wrap: word-wrap; }
+                        }
+                        if !it.is-header && c-enabled && it.request-id > 0 && (it.key == "waitlist" || it.key == "removed") : HorizontalLayout {
+                            alignment: end; spacing: 6px; padding: 4px;
+                            if it.key == "waitlist" : Btn { label: "Add"; clicked => { root.wait-act("Add request", "waitlist.add", it.request-id); } }
+                            if it.key == "waitlist" : Btn { label: wait-sure == it.request-id ? "Sure?" : "Remove"; tone: #5a1f2a;
+                                clicked => { if (wait-sure == it.request-id) { root.wait-sure = 0; root.wait-act("Remove request", "waitlist.remove", it.request-id); } else { root.wait-sure = it.request-id; } } }
+                            if it.key == "removed" : Btn { label: "Restore"; clicked => { root.wait-act("Restore request", "waitlist.restore", it.request-id); } }
                         }
                     }
                 }
