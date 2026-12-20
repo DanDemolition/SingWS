@@ -3,7 +3,7 @@ SingWS Intel test kit
 
 After installing an update (and after every show), on the Intel Mac:
 
-  1. bash run_intel_checks.sh 1.0.5.2        (use the version you just installed)
+  1. bash run_intel_checks.sh 1.0.5.3        (use the version you just installed)
      It checks the installed app, runs its bundled Rust programs on small known cases
      (it does NOT play anything, sign in to KaraFun or touch your queue), reads the
      saved settings and the newest log, and prints PASS / WARN / FAIL lines and a
@@ -13,7 +13,7 @@ After installing an update (and after every show), on the Intel Mac:
        - First run right after installing, BEFORE opening SingWS, the settings and log
          parts will WARN: that is normal.
 
-  2. Open SingWS, run bash run_intel_checks.sh 1.0.5.2 again. Section 4 and 5 should be green.
+  2. Open SingWS, run bash run_intel_checks.sh 1.0.5.3 again. Section 4 and 5 should be green.
 
   3. During the show, do the hand checks printed at the end of the report (section 6).
 
@@ -27,6 +27,8 @@ Other tools in tools/ (optional, on the logs):
   karafun_rehearsal.sh   steps for rehearsing KaraFun
   karafun_web_preshow_check.sh   a quick pre-show check of the KaraFun player
   karafun_rust_report.py / shadow_report.py / stall_report.py   readable reports from a log
+
+New in the 1.0.5.3 kit (2026-12-20): fixes the freeze that 1.0.5.2 still had at launch.
 
 New in the 1.0.5.2 kit (2026-12-19)
   The report now also checks, from the saved settings and the newest log:
