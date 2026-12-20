@@ -23,7 +23,13 @@ import threading
 from typing import Sequence
 
 import numpy as np
-from scipy.signal import sosfilt
+
+
+def sosfilt(*args, **kwargs):
+    """scipy is imported on first use, not at import: the EQ is built on the main thread at launch, and importing scipy.signal there froze the window for
+    2-3 s at every start (still seen in the 1.0.5.2 log after master_audio was fixed)."""
+    from scipy.signal import sosfilt as _sosfilt
+    return _sosfilt(*args, **kwargs)
 
 
 # Standard ISO 10-band centre frequencies used by every consumer graphic EQ.
