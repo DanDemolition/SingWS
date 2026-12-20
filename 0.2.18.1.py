@@ -22653,7 +22653,7 @@ class SoundboardPad(QPushButton):
             "volume": float(self._volume),
         }
 
-    def load_from_dict(self, data: dict | None):
+    def load_from_dict(self, data: dict | None, preload: bool = True):
         if not data or not isinstance(data, dict):
             self.clear_clip(emit=False)
             return
@@ -22665,20 +22665,32 @@ class SoundboardPad(QPushButton):
         except Exception:
             vol = 1.0
         if path and Path(path).exists():
-            self._set_clip(path, label or Path(path).stem, vol)
+            self._set_clip(path, label or Path(path).stem, vol, preload=preload)
         else:
             self.clear_clip(emit=False)
 
     # ---- internals ----
 
-    def _set_clip(self, path: str, label: str, volume: float):
+    def preload_clip(self):
+        """Decode this pad's clip now (a pad restored at launch skips it so the window opens sooner; the first hit would otherwise decode it)."""
+        if not self._clip_path or self._channel.path == self._clip_path:
+            return
+        try:
+            self._channel.load(self._clip_path, self._channel_volume())
+        except SoundboardError as e:
+            self._load_error = str(e)
+            _diag(f"[SOUNDBOARD] preload failed slot={self.slot_index}: {e}")
+            self._refresh_face()
+
+    def _set_clip(self, path: str, label: str, volume: float, preload: bool = True):
         self._stop_channel(release=True)
         self._clip_path = path
         self._label = label
         self._volume = max(0.0, min(1.0, float(volume)))
         self._load_error = ""
         try:
-            self._channel.load(path, self._channel_volume())
+            if preload:
+                self._channel.load(path, self._channel_volume())
         except SoundboardError as e:
             # Keep the assignment; a later click retries after the audio output recovers.
             self._load_error = str(e)
@@ -23080,12 +23092,19 @@ class SoundboardStrip(QWidget):
     def to_list(self) -> list[dict]:
         return [pad.to_dict() for pad in self.pads]
 
-    def load_from_list(self, items: list | None):
+    def load_from_list(self, items: list | None, preload: bool = True):
         if not isinstance(items, list):
             return
         for i, pad in enumerate(self.pads):
             data = items[i] if i < len(items) else None
-            pad.load_from_dict(data)
+            pad.load_from_dict(data, preload=preload)
+
+    def preload_all(self):
+        for pad in self.pads:
+            try:
+                pad.preload_clip()
+            except Exception:
+                pass
 
     def apply_audio_output_change(self):
         for pad in list(getattr(self, "pads", []) or []):
@@ -24180,7 +24199,9 @@ class KaraokeApp(QWidget):
         _pad_h = 40 if self._compact_deck else 58
         self.soundboard_strip = SoundboardStrip(pad_count=8, pad_height=_pad_h, parent=self)
         try:
-            self.soundboard_strip.load_from_list(self.settings.get("soundboard_pads", []))
+            # Assignments now, clip decoding after launch (~150 ms of the window's build); a pad hit before then decodes its own clip.
+            self.soundboard_strip.load_from_list(self.settings.get("soundboard_pads", []), preload=False)
+            QTimer.singleShot(2000, self.soundboard_strip.preload_all)
         except Exception:
             pass
         self.soundboard_strip.changed.connect(self._on_soundboard_changed)
