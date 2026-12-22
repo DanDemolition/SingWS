@@ -4193,6 +4193,69 @@ STALL_STACK_QUIET_AFTER_LAUNCH_S = 60.0        # no stack dump in the first minu
 STALL_STACK_MARKER_NAME = ".stall_dump_inflight"   # written before a dump signal, removed right after: found at launch = the last run died while dumping
 
 
+def _launch_profile_summary(samples, interval_s: float) -> list[str]:
+    """Turn main-thread stack samples into log lines: how long launch spent in the window constructor, in other main-thread work, and idle, and which calls made up the constructor. Pure so a test can feed it samples."""
+    per = float(interval_s)
+    buckets = {"constructor": 0, "other": 0, "idle": 0}
+    direct: dict[str, int] = {}
+    inner: dict[str, int] = {}
+    for stack in samples:  # each stack: innermost frame first, as (file, line, qualname)
+        if not stack:
+            continue
+        names = [q for (_f, _l, q) in stack]
+        ctor = [i for i, q in enumerate(names) if q == "KaraokeApp.__init__"]
+        if ctor:
+            buckets["constructor"] += 1
+            i = ctor[-1]
+            f, ln, q = stack[i - 1] if i > 0 else stack[i]
+            key = f"{f}:{ln} {q}"
+            direct[key] = direct.get(key, 0) + 1
+            f, ln, q = stack[0]
+            ikey = f"{f}:{ln} {q}"
+            inner[ikey] = inner.get(ikey, 0) + 1
+        elif len(stack) <= 2:
+            buckets["idle"] += 1
+        else:
+            buckets["other"] += 1
+            f, ln, q = stack[0]
+            key = f"{f}:{ln} {q}"
+            inner[key] = inner.get(key, 0) + 1
+    out = [f"[LAUNCH-PROFILE] {len(samples)} samples every {per * 1000:.0f} ms: constructor {buckets['constructor'] * per:.2f} s, other main-thread work {buckets['other'] * per:.2f} s, idle {buckets['idle'] * per:.2f} s"]
+    for key, n in sorted(direct.items(), key=lambda kv: -kv[1])[:10]:
+        out.append(f"[LAUNCH-PROFILE] constructor {n * per:.2f} s in {key}")
+    for key, n in sorted(inner.items(), key=lambda kv: -kv[1])[:8]:
+        out.append(f"[LAUNCH-PROFILE] innermost {n * per:.2f} s at {key}")
+    return out
+
+
+def _start_launch_profile(duration_s: float = 10.0, interval_s: float = 0.025) -> None:
+    """Sample the main thread's Python stack for the first seconds of a launch and log where they went. The stall stack dump stays off for the first minute (a signal-time dump crashed the app once), so a slow launch could only be seen as one number; this reads the frames from a plain thread, no signal involved, and ends by itself."""
+    main_id = threading.main_thread().ident
+
+    def _run():
+        samples = []
+        started = time.monotonic()
+        try:
+            while time.monotonic() - started < duration_s:
+                frame = sys._current_frames().get(main_id)
+                stack = []
+                while frame is not None and len(stack) < 80:
+                    code = frame.f_code
+                    stack.append((os.path.basename(code.co_filename), frame.f_lineno, getattr(code, "co_qualname", code.co_name)))
+                    frame = frame.f_back
+                samples.append(stack)
+                time.sleep(interval_s)
+            for line in _launch_profile_summary(samples, interval_s):
+                _diag(line)
+        except Exception:
+            pass
+
+    try:
+        threading.Thread(target=_run, name="launch-profile", daemon=True).start()
+    except Exception:
+        pass
+
+
 def _install_main_thread_watchdog(owner, threshold_ms: int = 120):
     """Log the GUI-thread stack when the event loop stalls.
 
@@ -4617,6 +4680,7 @@ DEFAULTS = {
     "karaoke_lyric_cue_delay_sec": 3.0,
     "karaoke_lyric_cue_min_remaining_sec": 4.0,
     "performance_debug_enabled": False, # opt-in runtime diagnostics; keep normal launches quiet
+    "launch_profile": True,            # log where the first 10 s of a launch went ([LAUNCH-PROFILE]); samples one thread, no signals
     # Adds last_event= to [STALL] lines by installing an APPLICATION-WIDE Qt
     # event filter written in Python. Every Paint/Timer/UpdateRequest in the app
     # then crosses the C++/Python boundary, and sip has to resolve the concrete
@@ -4699,6 +4763,7 @@ DEFAULTS = {
     # which it starts the background music, and a separate low-priority process (the Rust song-end model, singws-songend) is driven through an idealised run of the same song; [SONGEND-SHADOW]
     # logs ONLY a difference (more than 1.5 s or another reason; song lengths and numbers only, never names). The app's own decision is always the one acted on.
     "songend_shadow": True,
+    "songend_rust_owns_timing": True,        # pre-start, effective duration and audio end: Rust's answer is used even if Python's differs (proven on the 2026-12-20 Intel show); false = Python keeps the last word
     "songend_drive_prestart": True,          # on by default (2026-11-28; Python keeps the last word): Rust answers the pre-start question at each tick when it agrees with Python (songend_drive.py); Python decides otherwise
     "songend_drive_floors": True,            # on by default (2026-11-28; Python keeps the last word): Rust also answers the effective-duration floor and the verified audio end when it equals Python (songend_drive.py)
     "songend_drive_gates": True,             # on by default (2026-11-28; Python keeps the last word): Rust also answers the verified-end music gate, the lyric-cue readiness and the visual-end trust; a difference is logged and Python decides (songend_drive.py)
@@ -43786,7 +43851,8 @@ class KaraokeApp(QWidget):
             try:
                 import songend_drive
                 self._karaoke_audio_end_s = songend_drive.decide_audio_end(
-                    getattr(self, "_karaoke_audio_end_s", None), float(duration), max(0.0, float(trailing)), bool(runs_to_end), log=_diag_rate_limited_songend)
+                    getattr(self, "_karaoke_audio_end_s", None), float(duration), max(0.0, float(trailing)), bool(runs_to_end), log=_diag_rate_limited_songend,
+                    own=bool((self.__dict__.get("settings") or {}).get("songend_rust_owns_timing", True)))
             except Exception:
                 pass
 
@@ -43988,7 +44054,8 @@ class KaraokeApp(QWidget):
             try:
                 import songend_drive
                 audio_s = float(getattr(self, "_karaoke_audio_duration_s", None) or 0.0)
-                value = songend_drive.decide_effective_duration(value, dur_ns, audio_s, log=_diag_rate_limited_songend)
+                value = songend_drive.decide_effective_duration(value, dur_ns, audio_s, log=_diag_rate_limited_songend,
+                                                                own=bool((self.__dict__.get("settings") or {}).get("songend_rust_owns_timing", True)))
             except Exception:
                 pass
         return value
@@ -44681,7 +44748,8 @@ class KaraokeApp(QWidget):
                     _prestart_due, _, _ = songend_drive.decide_prestart(
                         _prestart_due, time_remaining_ns, _lead_s, crossfade_enabled, getattr(self, "_bg_crossfade_prefired", False),
                         bool(getattr(getattr(self, "bg_music", None), "playlist", None)), bool(getattr(getattr(self, "bg_music", None), "is_playing", False)),
-                        bool(self.settings.get("bg_enabled", True)), bool(self.settings.get("bg_autoplay_on_idle", True)), log=_diag)
+                        bool(self.settings.get("bg_enabled", True)), bool(self.settings.get("bg_autoplay_on_idle", True)), log=_diag,
+                        own=bool(self.settings.get("songend_rust_owns_timing", True)))
                 except Exception:
                     pass
             if _prestart_due:
@@ -65569,6 +65637,11 @@ if __name__ == "__main__":
 
     configure_app_font(app, point_bump=5)
 
+    try:
+        if bool((_load_json_file(SETTINGS_PATH, {}, expected_type=dict, label="Settings") or {}).get("launch_profile", True)):
+            _start_launch_profile()
+    except Exception:
+        pass
     window = KaraokeApp()
     try:
         window.setWindowIcon(QIcon(get_resource_path(APP_ICON_ICO)))

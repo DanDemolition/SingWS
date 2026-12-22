@@ -118,7 +118,7 @@ def expand_inputs(paths, workdir):
                     name = os.path.basename(info.filename)
                     if not name or info.is_dir():
                         continue
-                    if re.fullmatch(r"singws_[0-9-]+\.log(\.[A-Za-z0-9]+)?", name) or name == "settings.json":
+                    if re.fullmatch(r"singws_[0-9-]+\.log(\.[A-Za-z0-9-]+)?", name) or name == "settings.json":
                         target = os.path.join(workdir, f"{len(logs)}_{name}" if name != "settings.json" else "settings.json")
                         with archive.open(info) as src, open(target, "wb") as dst:
                             dst.write(src.read())

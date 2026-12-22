@@ -13,12 +13,12 @@
       ],
       "clean": [
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
         }
       ]
     },
@@ -26,12 +26,12 @@
       "bad": [],
       "clean": [
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
         }
       ]
     },
@@ -48,12 +48,12 @@
       ],
       "clean": [
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
         }
       ]
     },
@@ -70,12 +70,12 @@
       ],
       "clean": [
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
         }
       ]
     },
@@ -92,12 +92,12 @@
       ],
       "clean": [
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
         }
       ]
     },
@@ -105,12 +105,12 @@
       "bad": [],
       "clean": [
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
         }
       ]
     },
@@ -207,12 +207,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -309,12 +318,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -411,12 +429,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -451,6 +478,15 @@
           "logs": [
             "singws_2026-11-08.log",
             "singws_2026-11-08.log.2026-11-08"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
           ]
         }
       ]
@@ -548,12 +584,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -650,12 +695,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -752,12 +806,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -844,6 +907,15 @@
             "singws_2026-11-14.log",
             "singws_2026-11-15.log"
           ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -902,6 +974,15 @@
           "logs": [
             "singws_2026-11-14.log",
             "singws_2026-11-15.log"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
           ]
         }
       ]
@@ -962,6 +1043,15 @@
             "singws_2026-11-14.log",
             "singws_2026-11-15.log"
           ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -1020,6 +1110,15 @@
           "logs": [
             "singws_2026-11-14.log",
             "singws_2026-11-15.log"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
           ]
         }
       ]
@@ -1080,6 +1179,15 @@
             "singws_2026-11-14.log",
             "singws_2026-11-15.log"
           ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -1138,6 +1246,15 @@
           "logs": [
             "singws_2026-11-14.log",
             "singws_2026-11-15.log"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
           ]
         }
       ]
@@ -1200,12 +1317,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -1265,6 +1391,15 @@
             "singws_2026-11-14.log",
             "singws_2026-11-15.log"
           ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -1323,6 +1458,15 @@
           "logs": [
             "singws_2026-11-14.log",
             "singws_2026-11-15.log"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
           ]
         }
       ]
@@ -1385,12 +1529,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -1450,6 +1603,15 @@
             "singws_2026-11-14.log",
             "singws_2026-11-15.log"
           ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -1508,6 +1670,15 @@
           "logs": [
             "singws_2026-11-14.log",
             "singws_2026-11-15.log"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
           ]
         }
       ]
@@ -1573,6 +1744,15 @@
           "logs": [
             "singws_2026-11-14.log",
             "singws_2026-11-14.log.2026-11-14"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
           ]
         }
       ]
@@ -1648,6 +1828,15 @@
             "singws_2026-11-14.log",
             "singws_2026-11-14.log.2026-11-14"
           ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -1722,6 +1911,15 @@
             "singws_2026-11-14.log",
             "singws_2026-11-14.log.2026-11-14"
           ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -1786,6 +1984,15 @@
           "logs": [
             "singws_2026-11-14.log",
             "singws_2026-11-14.log.2026-11-14"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
           ]
         }
       ]
@@ -1852,6 +2059,15 @@
             "singws_2026-11-14.log",
             "singws_2026-11-14.log.2026-11-14"
           ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -1916,6 +2132,15 @@
           "logs": [
             "singws_2026-11-14.log",
             "singws_2026-11-14.log.2026-11-14"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
           ]
         }
       ]
@@ -1993,12 +2218,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -2071,6 +2305,15 @@
           "logs": [
             "singws_2026-11-14.log",
             "singws_2026-11-15.log"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
           ]
         }
       ]
@@ -2145,6 +2388,15 @@
           "logs": [
             "singws_2026-11-14.log",
             "singws_2026-11-14.log.2026-11-14"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
           ]
         }
       ]
@@ -2227,12 +2479,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -2311,6 +2572,15 @@
           "logs": [
             "singws_2026-11-14.log",
             "singws_2026-11-14.log.2026-11-14"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
           ]
         }
       ]
@@ -2429,6 +2699,15 @@
             "singws_2026-11-14.log",
             "singws_2026-11-15.log"
           ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -2502,6 +2781,15 @@
             "singws_2026-11-14.log",
             "singws_2026-11-15.log"
           ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -2559,6 +2847,15 @@
           "logs": [
             "singws_2026-11-14.log",
             "singws_2026-11-14.log.2026-11-14"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
           ]
         }
       ]
@@ -2625,6 +2922,15 @@
           "logs": [
             "singws_2026-11-14.log",
             "singws_2026-11-14.log.2026-11-14"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
           ]
         }
       ]
@@ -2722,12 +3028,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -2803,12 +3118,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -2905,12 +3229,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -3000,12 +3333,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -3102,12 +3444,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -3204,12 +3555,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -3306,12 +3666,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -3379,12 +3748,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -3485,12 +3863,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -3644,6 +4031,15 @@
             "singws_2026-11-14.log",
             "singws_2026-11-15.log"
           ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -3749,12 +4145,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -3852,12 +4257,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -3947,12 +4361,21 @@
           ]
         },
         {
+          "at": "14:57:00",
           "date": "2026-11-16",
           "label": "rehearsal 2026-11-16 dev Mac arm64 1.0.3.9 (3 KaraFun songs, web player, countdown hold)",
           "logs": [
             "singws_2026-11-16.log"
-          ],
-          "at": "14:57:00"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
+          ]
         }
       ]
     },
@@ -4018,6 +4441,15 @@
           "logs": [
             "singws_2026-11-14.log",
             "singws_2026-11-14.log.2026-11-14"
+          ]
+        },
+        {
+          "at": "17:16:50",
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "logs": [
+            "singws_2026-12-20.log",
+            "singws_2026-12-20.log.2026-12-20"
           ]
         }
       ]

@@ -7,7 +7,7 @@ SHADOW ONLY. Python's queue is always the one in use; nothing here changes it, s
 Why it cannot cry wolf about operations the Rust model does not know: it resynchronises from the app's real state before EVERY checked reconcile (the helper
 is told to ``load`` the pre-state), so edits made by drag/undo/rename/other code between two reconciles never count. A reconcile is not checked at all when
 it touches something the model does not cover: the waitlist (setting on, a ``waiting``/failed row, or the waitlist/attention/unmatched sets changing while it
-ran), deferred intake, rotation lock, duets, server-terminal rows, ``sort_order``, or a clear window (rows the background intake is adding, and new KaraFun rows, are left out of the comparison). Library-match failures show up as a
+ran), deferred intake, rotation lock, server-terminal rows, ``sort_order``, or a clear window (rows the background intake is adding, and new KaraFun rows, are left out of the comparison). Library-match failures show up as a
 change of the waitlist/attention sets and are skipped the same way.
 
 At most one check per ``INTERVAL_S``. Log lines (grep ``QUEUE-STATE-SHADOW``):
@@ -59,7 +59,7 @@ def _skipped(reason: str, log=None) -> None:
 
 # 2026-11-27: the Rust model now covers server-terminal rows (removed / completed / sung, removed_at / completed_at), sort_order and the order timestamps, rows that left host
 # intake (sent / delivered / added_at / queued_at) and the "skipped" / "active" / "delivered" states (replay parity 239/239 on core, full and keyed streams). Real server lists
-# always carry such rows, so skipping them meant a whole show of reconciles went unchecked. Still skipped: the waitlist's own states, duets, KaraFun rows.
+# always carry such rows, so skipping them meant a whole show of reconciles went unchecked. Still skipped: the waitlist's own states and KaraFun rows. Duets are checked since 2026-12-21 (the model handles them; the parity streams carry duet names).
 _UNSUPPORTED_ROW_KEYS = ()
 _UNSUPPORTED_STATES = {"waiting", "failed", "failed_needs_review"}
 
@@ -122,11 +122,6 @@ class Unsnapshottable(Exception):
     """Skip this reconcile quietly."""
 
 
-def _is_duet_name(name: str) -> bool:
-    low = f" {name.lower()} "
-    return any(t in low for t in ("&", "+", "/", ",", " and ", " with ", " w/", "/w "))
-
-
 def check_rows(rows, allow_waitlist_states: bool = False) -> None:
     """Raises Unsnapshottable when a row uses something the Rust model does not cover."""
     if not isinstance(rows, list) or len(rows) > 500:
@@ -139,8 +134,6 @@ def check_rows(rows, allow_waitlist_states: bool = False) -> None:
             raise Unsnapshottable("row state")
         if any(r.get(k) not in (None, "", 0, "0") for k in _UNSUPPORTED_ROW_KEYS):
             raise Unsnapshottable("row field")
-        if _is_duet_name(str(r.get("singer", "") or "")):
-            raise Unsnapshottable("duet")
         blob = " ".join(str(r.get(k) or "") for k in ("selected_source", "provider", "source_provider", "selected_version", "selected_brand", "brand", "version", "provider_track_id", "selected_disc_id")).lower()
         if "karafun" in blob or blob.strip().startswith("kf_"):
             raise Unsnapshottable("karafun row")
@@ -376,8 +369,6 @@ def begin(app, rows, now: float | None = None, force: bool = False):
         except Unsnapshottable as why:
             return _skipped(f"rows: {why}", _LOG)
         pre = snapshot_state(app)
-        if any(_is_duet_name(s["name"]) for s in pre["queue"]):
-            return _skipped("duet in queue", _LOG)
         _last_started = t
         return Recorder(pre, [dict(r) for r in rows if isinstance(r, dict)], _guard(app), time.time() if now is None else now, inflight)
     except Unsnapshottable as why:
@@ -584,8 +575,6 @@ def begin_command(app, kind: str, singer_index: int = -1, entry_pos: tuple = (-1
         if settings.get("rotation_locked") or d.get("_deferred_remote_adds") or settings.get("use_waiting_for_add"):
             return None
         pre = snapshot_state(app)
-        if any(_is_duet_name(s["name"]) for s in pre["queue"]):
-            return None
         names = [s["name"] for s in pre["queue"]]
         if kind in ("move_singer", "remove_singer", "skip_singer"):
             if not (0 <= singer_index < len(names)) or names.count(names[singer_index]) != 1:

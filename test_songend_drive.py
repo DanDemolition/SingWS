@@ -314,5 +314,25 @@ class SongEndDrive(unittest.TestCase):
             self.assertIn("'songend_drive'", text)
 
 
+class RustOwnsTimingTests(unittest.TestCase):
+    """songend_rust_owns_timing: on a difference Rust's answer is used for the three timing rules; Python's only when Rust cannot answer."""
+
+    def test_rust_wins_a_difference_and_it_is_still_logged(self):
+        lines = []
+        with mock.patch.object(drive, "_ask", return_value=(200, True)):
+            self.assertEqual(drive.decide_effective_duration(100, 100, 0.0, log=lines.append, own=True), 200)
+            self.assertEqual(drive.decide_audio_end(100.0, 210.0, 1.0, False, log=lines.append, own=True), 200.0)
+        with mock.patch.object(drive, "rust_prestart_due", return_value=False):
+            self.assertEqual(drive.decide_prestart(True, 3 * NS, 5.0, log=lines.append, own=True, **FLAGS), (False, True, "rust"))
+        self.assertEqual(len([l for l in lines if "disagreement=1" in l]), 3)
+
+    def test_python_still_answers_when_rust_cannot(self):
+        with mock.patch.object(drive, "_ask", return_value=(None, False)):
+            self.assertEqual(drive.decide_effective_duration(100, 100, 0.0, own=True), 100)
+            self.assertEqual(drive.decide_audio_end(99.0, 210.0, 1.0, False, own=True), 99.0)
+        with mock.patch.object(drive, "rust_prestart_due", return_value=None):
+            self.assertTrue(drive.decide_prestart(True, 3 * NS, 5.0, own=True, **FLAGS)[0])
+
+
 if __name__ == "__main__":
     unittest.main()

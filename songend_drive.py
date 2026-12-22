@@ -1,5 +1,8 @@
 """Song-end drive (Stage E): Rust answers one live song-end question, Python keeps the last word.
 
+Three timing rules (pre-start, effective duration, audio end) are owned by Rust since 2026-12-21 (``own=True``, setting ``songend_rust_owns_timing``): Rust's answer
+is used even when Python's differs (still logged), and Python's only when Rust cannot answer. Every other rule keeps the behaviour below.
+
 OPT-IN (setting ``songend_drive_prestart``, default OFF). The question: at this 500 ms tick, should the background music start under the song now (the "pre-start"
 of ``update_time_left``)? The app computes its own answer exactly as before; with the setting on, ``singws-songend``'s rule (``prestart_due``, called through
 ``singws_songend_json`` in libsingws_dsp_ffi) is asked the same question and the two are compared. They agree: the Rust answer is used. They differ, or Rust cannot
@@ -57,8 +60,8 @@ def rust_prestart_due(remaining_ns: int, lead_s: float, crossfade: bool, prefire
 
 
 def decide_prestart(python_due: bool, remaining_ns: int, lead_s: float, crossfade: bool, prefired: bool, has_playlist: bool, bg_playing: bool, bg_enabled: bool,
-                    bg_autoplay: bool, log=None):
-    """(due, disagreed, owner): Rust's answer when it agrees with Python's, Python's otherwise. Never raises."""
+                    bg_autoplay: bool, log=None, own: bool = False):
+    """(due, disagreed, owner): Rust's answer when it agrees with Python's (or when it owns the rule), Python's otherwise. Never raises."""
     import transport_shadow
     rust = None
     try:
@@ -71,6 +74,8 @@ def decide_prestart(python_due: bool, remaining_ns: int, lead_s: float, crossfad
     if remaining_ns > ASK_WITHIN_NS:
         return bool(python_due), False, "python"
     due, disagreed, owner = transport_shadow.select_drive_decision(python_due, rust, True)
+    if own and rust is not None:
+        due, owner = bool(rust), "rust"
     if log and (disagreed or due):
         log(f"[{TAG}] decision=prestart python={int(bool(python_due))} rust={'-' if rust is None else int(rust)} selected={int(due)} owner={owner} disagreement={int(disagreed)}")
     return due, disagreed, owner
@@ -101,7 +106,7 @@ def _ask(request: dict):
     return answer["v"], True
 
 
-def decide_effective_duration(python_value, dur_ns, audio_s: float, log=None):
+def decide_effective_duration(python_value, dur_ns, audio_s: float, log=None, own: bool = False):
     """The duration the song-end rules key off (`_effective_karaoke_duration_ns`): Rust's answer when it equals Python's, Python's otherwise. Never raises."""
     try:
         rust, ok = _ask({"op": "effective_duration", "dur_ns": None if dur_ns is None else int(dur_ns), "audio_s": float(audio_s)})
@@ -113,13 +118,15 @@ def decide_effective_duration(python_value, dur_ns, audio_s: float, log=None):
         return python_value
     if rust != python_value:
         if log:
-            log(f"[{TAG}] decision=effective_duration python={python_value} rust={rust} selected={python_value} owner=python-fallback disagreement=1")
-        return python_value
-    _agreed("effective_duration", log)
-    return python_value if rust is None else int(rust)
+            log(f"[{TAG}] decision=effective_duration python={python_value} rust={rust} selected={rust if own else python_value} owner={'rust' if own else 'python-fallback'} disagreement=1")
+        if not own:
+            return python_value
+    else:
+        _agreed("effective_duration", log)
+    return None if rust is None else int(rust)
 
 
-def decide_audio_end(python_value, duration: float, trailing: float, runs_to_end: bool, log=None):
+def decide_audio_end(python_value, duration: float, trailing: float, runs_to_end: bool, log=None, own: bool = False):
     """The verified end of the audio in seconds (`_apply_audio_end_floor`): Rust's answer when it equals Python's, Python's otherwise. Never raises."""
     try:
         rust, ok = _ask({"op": "audio_end", "duration": float(duration), "trailing": float(trailing), "runs_to_end": bool(runs_to_end)})
@@ -131,10 +138,12 @@ def decide_audio_end(python_value, duration: float, trailing: float, runs_to_end
         return python_value
     if rust != python_value:
         if log:
-            log(f"[{TAG}] decision=audio_end python={python_value} rust={rust} selected={python_value} owner=python-fallback disagreement=1")
-        return python_value
-    _agreed("audio_end", log)
-    return python_value if rust is None else float(rust)
+            log(f"[{TAG}] decision=audio_end python={python_value} rust={rust} selected={rust if own else python_value} owner={'rust' if own else 'python-fallback'} disagreement=1")
+        if not own:
+            return python_value
+    else:
+        _agreed("audio_end", log)
+    return None if rust is None else float(rust)
 
 
 def _decide_bool(op: str, python_value: bool, request: dict, log=None) -> bool:

@@ -36,7 +36,7 @@ def read_session(paths):
                 for info in z.infolist():
                     name = os.path.basename(info.filename)
                     data = z.read(info) if not info.is_dir() else b""
-                    if re.fullmatch(r"singws_[0-9-]+\.log(\.[A-Za-z0-9]+)?", name):
+                    if re.fullmatch(r"singws_[0-9-]+\.log(\.[A-Za-z0-9-]+)?", name):
                         lines += _parse(data.decode("utf-8", "replace"))
                     elif name == "settings.json":
                         try:

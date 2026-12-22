@@ -791,7 +791,7 @@ impl State {
             if !s.temp_empty {
                 continue;
             }
-            if now > s.until {
+            if now >= s.until {
                 Self::clear_temp_slot(s);
             }
         }

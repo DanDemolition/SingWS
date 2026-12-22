@@ -13,11 +13,17 @@
           "label": "show 2026-12-13 intel 1.0.5.0",
           "note": "no crash lines this session (the probe stays armed)",
           "state": "PASSED"
+        },
+        {
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "note": "no crash lines this session (the probe stays armed)",
+          "state": "PASSED"
         }
       ],
       "passed": {
-        "date": "2026-12-16",
-        "label": "show 2026-12-13 intel 1.0.5.0",
+        "date": "2026-12-21",
+        "label": "show 2026-12-20 intel 1.0.5.4",
         "note": "no crash lines this session (the probe stays armed)"
       }
     },
@@ -34,11 +40,17 @@
           "label": "show 2026-12-13 intel 1.0.5.0",
           "note": "0 slow isPlaying call(s) (>=80 ms) on the GUI thread over the show; the background poller is keeping the GUI thread clear",
           "state": "PASSED"
+        },
+        {
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "note": "0 slow isPlaying call(s) (>=80 ms) on the GUI thread over the show; the background poller is keeping the GUI thread clear",
+          "state": "PASSED"
         }
       ],
       "passed": {
-        "date": "2026-12-16",
-        "label": "show 2026-12-13 intel 1.0.5.0",
+        "date": "2026-12-21",
+        "label": "show 2026-12-20 intel 1.0.5.4",
         "note": "0 slow isPlaying call(s) (>=80 ms) on the GUI thread over the show; the background poller is keeping the GUI thread clear"
       }
     },
@@ -70,6 +82,12 @@
           "label": "show 2026-12-13 intel 1.0.5.0",
           "note": "driver never had anything to remove: at the show, have the host delete a singer's request from the KaraFun/host queue while the app is up",
           "state": "WAITING"
+        },
+        {
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "note": "driver never had anything to remove: at the show, have the host delete a singer's request from the KaraFun/host queue while the app is up",
+          "state": "WAITING"
         }
       ],
       "passed": null
@@ -85,6 +103,12 @@
         {
           "date": "2026-12-16",
           "label": "show 2026-12-13 intel 1.0.5.0",
+          "note": "no comparison ran: at the show let singers request songs and the host change the queue for a few minutes (one check per 30 s)",
+          "state": "WAITING"
+        },
+        {
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
           "note": "no comparison ran: at the show let singers request songs and the host change the queue for a few minutes (one check per 30 s)",
           "state": "WAITING"
         }
@@ -104,6 +128,12 @@
           "label": "show 2026-12-13 intel 1.0.5.0",
           "note": "not seen yet: resume_plan, can_overlap, auto_advance. Let a song end with music resume and the next singer auto-advancing; use a duet/overlap song if you have one.",
           "state": "WAITING"
+        },
+        {
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "note": "not seen yet: auto_advance. Let a song end with music resume and the next singer auto-advancing; use a duet/overlap song if you have one.",
+          "state": "WAITING"
         }
       ],
       "passed": null
@@ -121,9 +151,19 @@
           "label": "show 2026-12-13 intel 1.0.5.0",
           "note": "not seen yet: effective_duration, audio_end. Play 3+ songs to the end with the song-end gates on.",
           "state": "WAITING"
+        },
+        {
+          "date": "2026-12-21",
+          "label": "show 2026-12-20 intel 1.0.5.4",
+          "note": "timing rules: audio_end, effective_duration, prestart all agreed",
+          "state": "PASSED"
         }
       ],
-      "passed": null
+      "passed": {
+        "date": "2026-12-21",
+        "label": "show 2026-12-20 intel 1.0.5.4",
+        "note": "timing rules: audio_end, effective_duration, prestart all agreed"
+      }
     }
   }
 }

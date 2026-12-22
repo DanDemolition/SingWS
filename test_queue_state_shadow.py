@@ -56,10 +56,11 @@ class GateTests(unittest.TestCase):
 
     def test_rows_outside_the_model_are_not_checked(self):
         base = qr._req(1, "Ada", "Alpha")
-        for bad in (dict(base, state="waiting"), dict(base, state="failed"), dict(base, singer="Ada & Bo"), dict(base, selected_source="karafun")):
+        for bad in (dict(base, state="waiting"), dict(base, state="failed"), dict(base, selected_source="karafun")):
             with self.assertRaises(qss.Unsnapshottable):
                 qss.check_rows([bad])
         qss.check_rows([base])
+        qss.check_rows([dict(base, singer="Ada & Bo")])  # duets are modelled
 
     def test_rows_the_model_now_covers_are_checked(self):
         # 2026-11-27: terminal rows, sort_order, order timestamps and rows that left host intake no longer make the shadow skip a reconcile
@@ -155,6 +156,17 @@ class LiveCheckTests(unittest.TestCase):
             bad = [l for l in log if "MISMATCH" in l or "skipped:" in l]
             self.assertFalse(bad, (profile, seed, bad[:3]))
         return checked, skipped
+
+    def test_a_queue_with_a_duet_is_checked_and_agrees(self):
+        with _Env():
+            log = []
+            world = qr.World()
+            for rows in ([qr._req(1, "Ada & Bob", "Alpha")], [qr._req(1, "Ada & Bob", "Alpha"), qr._req(2, "Cy and Dee", "Beta")],
+                         [dict(qr._req(1, "Ada & Bob", "Alpha"), state="completed"), qr._req(2, "Cy and Dee", "Beta"), qr._req(3, "Bob", "Gamma")]):
+                reset()
+                rec, _t = self.reconcile_checked(world, rows, log)
+                self.assertIsNotNone(rec)
+        self.assertFalse([l for l in log if "MISMATCH" in l or "skipped:" in l], log)
 
     def test_full_streams_with_terminal_rows_orders_and_delivered_rows_check_clean(self):
         # the relaxed gate (2026-11-27): the same streams the Rust parity runs on, through the shadow's own snapshot/compare protocol
