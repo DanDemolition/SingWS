@@ -1,9 +1,9 @@
 """Library-scan shadow: after the app's own scan, run the Rust scan (``singws-scan-cli``) on the same roots and LOG any difference.
 
-SHADOW ONLY. The app's scan result is always the one used; the Rust helper runs in a separate low-priority process on a daemon thread
-after the result has been handed to the UI, writes its song index only into a scratch database under the system temp directory (which it
-deletes), and every failure is swallowed. Setting ``scan_engine``: ``"python"`` (default, nothing runs), ``"shadow"`` (this module),
-``"rust"`` (NOT wired: treated as ``"python"`` and logged once, so the value cannot make the Rust scan the source of truth).
+Setting ``scan_engine``: ``"shadow"`` (default): the app's own result is used and the Rust helper runs afterwards in a separate low-priority
+process on a daemon thread, writing its song index only into a scratch database (which it deletes); every failure is swallowed.
+``"rust"`` (off by default): the Rust helper's result IS the scan (``run_rust_scan``); the app's Python scan runs instead whenever the helper
+is missing, fails, or returns no songs for a library that had some. ``"python"``: nothing Rust runs.
 
 Log lines (grep ``SCAN-SHADOW``): ``clean`` (identical), ``MISMATCH`` (first differences), ``skipped`` (declined, or no helper).
 A mismatch is not necessarily a bug: the two scans walk the disk at different moments, so a file added or touched in between shows up.
@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 HELPER_NAME = "singws-scan-cli"
@@ -33,7 +34,6 @@ COMPARE_KEYS = (
     "index_changed_paths", "index_removed_paths", "reindex_needed", "suspect_empty_roots", "summary_text",
 )
 TIMEOUT_S = 3600.0
-_warned_rust = False
 
 
 def normalize_engine(value) -> str:
@@ -45,9 +45,8 @@ DEFAULT_SHADOW_MAX_TRACKS = 20000
 
 
 def effective_engine(settings) -> str:
-    """What the app should do: ``"shadow"`` or ``"python"`` (``"rust"`` is deliberately not reachable)."""
-    engine = normalize_engine((settings or {}).get("scan_engine", "python"))
-    return "shadow" if engine == "shadow" else "python"
+    """What the app should do: ``"python"``, ``"shadow"`` or ``"rust"``."""
+    return normalize_engine((settings or {}).get("scan_engine", "python"))
 
 
 def find_helper() -> Path | None:
@@ -119,7 +118,7 @@ def announce(settings, log) -> str:
     FULL library scan, so a quiet log otherwise cannot tell 'no full scan yet' from 'the helper is missing'."""
     try:
         engine = effective_engine(settings)
-        text = f"engine={engine}" + (f" available={int(find_helper() is not None)}" if engine == "shadow" else "")
+        text = f"engine={engine}" + (f" available={int(find_helper() is not None)}" if engine != "python" else "")
         log(f"[SCAN-SHADOW] {text}")
         return text
     except Exception:  # noqa: BLE001
@@ -180,14 +179,52 @@ def run_shadow(result: dict, request: dict, log) -> str:
         return "skipped"
 
 
+def run_rust_scan(roots, quick_mode, old_tracks, settings_snapshot, log, cancel_cb=None) -> dict | None:
+    """The Rust scan as the scan itself (``scan_engine="rust"``). None = use the app's own scan (also when cancelled: the app's scan then raises its own cancel)."""
+    def fallback(why):
+        try:
+            log(f"[SCAN-RUST] {why}; using the app's own scan")
+        except Exception:
+            pass
+
+    try:
+        helper = find_helper()
+        if helper is None:
+            return fallback("the Rust scan helper was not found")
+        started = time.monotonic()
+        request = json.dumps(build_request(roots, quick_mode, old_tracks, settings_snapshot), default=str)
+        with subprocess.Popen([str(helper)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as proc:
+            pending = request
+            while True:
+                if cancel_cb is not None and cancel_cb():
+                    proc.kill()
+                    return None
+                try:
+                    stdout, _ = proc.communicate(pending, timeout=0.2)
+                    break
+                except subprocess.TimeoutExpired:
+                    pending = None
+                    if time.monotonic() - started > TIMEOUT_S:
+                        proc.kill()
+                        return fallback("the helper timed out")
+        if proc.returncode != 0:
+            return fallback(f"helper exit status {proc.returncode}")
+        reply = json.loads(stdout)
+        result = reply.get("result") if reply.get("ok") else None
+        if not isinstance(result, dict) or not result.get("ok") or any(k not in result for k in COMPARE_KEYS + ("tracks",)):
+            return fallback(f"no usable result: {str(reply.get('error'))[:200]}")
+        if old_tracks and not result["tracks"]:
+            return fallback("the helper found no songs where there were some")
+        result["scan_time"] = time.monotonic() - started
+        log(f"[SCAN-RUST] {len(result['tracks'])} tracks in {result['scan_time']:.1f}s")
+        return result
+    except Exception as exc:  # noqa: BLE001
+        return fallback(f"{type(exc).__name__}: {str(exc)[:160]}")
+
+
 def start(result: dict, roots, quick_mode, old_tracks, settings_snapshot, log) -> threading.Thread | None:
     """Called by the app's scan worker once its result exists. Returns the daemon thread (None when the shadow is not enabled)."""
-    global _warned_rust
     try:
-        engine = normalize_engine((settings_snapshot or {}).get("scan_engine", "python"))
-        if engine == "rust" and not _warned_rust:
-            _warned_rust = True
-            log("[SCAN-SHADOW] scan_engine=rust is not wired; the app's own scan is used")
         if effective_engine(settings_snapshot) != "shadow":
             return None
         # The comparison deep-copies the whole result and the old track list through JSON and starts a helper that reread the library (one show

@@ -4748,7 +4748,7 @@ DEFAULTS = {
     # Library-scan shadow: "python" (nothing extra runs) or "shadow" (DEFAULT; after a FULL library scan, a separate low-priority process re-scans the
     # same roots with the Rust scan into a scratch song index and LOGS differences as [SCAN-SHADOW]; the app's own scan is always the one used).
     # "rust" is accepted but NOT wired: it behaves as "python". Read from the settings snapshot each scan; needs the singws-scan-cli helper.
-    "scan_engine": "shadow",
+    "scan_engine": "shadow",                 # "shadow": app scan, Rust compared after; "rust": Rust scan is used, app scan if it fails; "python": no Rust (scan_shadow.py)
     # Stage E step 1 shadow: once at launch, a separate process (singws-mac-probe, Rust) reads the frontmost app, Accessibility trust and whether it can hold a
     # keep-awake assertion, and [PLATFORM-SHADOW] logs ONLY differences from what this app's Python sees. Python's answers are always the ones used. DEFAULT ON (operator, 2026-10-31); logs "skipped" once per launch if the probe is not bundled.
     "platform_shadow": True,
@@ -14867,14 +14867,24 @@ class LibraryScanWorker(QObject):
 
     def run(self):
         try:
-            result = _build_library_scan_result(
-                self.roots,
-                self.quick_mode,
-                self.old_tracks,
-                self.settings_snapshot,
-                progress_cb=self.progress.emit,
-                cancel_cb=self._cancel_event.is_set,
-            )
+            result = None
+            try:
+                import scan_shadow
+                if scan_shadow.effective_engine(self.settings_snapshot) == "rust":
+                    self.progress.emit("Scanning library…")
+                    result = scan_shadow.run_rust_scan(self.roots, self.quick_mode, self.old_tracks, self.settings_snapshot,
+                                                       logging.info, cancel_cb=self._cancel_event.is_set)
+            except Exception:
+                logging.exception("[SCAN-RUST] unavailable")
+            if result is None:
+                result = _build_library_scan_result(
+                    self.roots,
+                    self.quick_mode,
+                    self.old_tracks,
+                    self.settings_snapshot,
+                    progress_cb=self.progress.emit,
+                    cancel_cb=self._cancel_event.is_set,
+                )
             if not self._cancel_event.is_set():
                 try:
                     _save_json_atomic(TRACKS_PATH, result.get("tracks", []))

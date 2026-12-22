@@ -13,6 +13,7 @@ import re
 import stat
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import scan_shadow
@@ -43,9 +44,9 @@ class Setting(unittest.TestCase):
         self.assertEqual(scan_shadow.effective_engine({"scan_engine": "garbage"}), "python")
         self.assertRegex(SOURCE, r'"scan_engine": "shadow",')
 
-    def test_shadow_runs_and_rust_is_not_wired(self):
-        self.assertEqual(scan_shadow.effective_engine({"scan_engine": "shadow"}), "shadow")
-        self.assertEqual(scan_shadow.effective_engine({"scan_engine": "rust"}), "python")
+    def test_each_value_selects_its_engine(self):
+        for value in ("python", "shadow", "rust"):
+            self.assertEqual(scan_shadow.effective_engine({"scan_engine": value}), value)
         self.assertEqual(scan_shadow.normalize_engine("RUST"), "rust")
 
     def test_off_means_no_thread_and_no_helper_lookup(self):
@@ -59,12 +60,29 @@ class Setting(unittest.TestCase):
             scan_shadow.find_helper = orig
         self.assertEqual(calls, [])
 
-    def test_rust_value_is_noted_once(self):
-        scan_shadow._warned_rust = False
-        lines = []
-        scan_shadow.start(_result(), [], False, [], {"scan_engine": "rust"}, lines.append)
-        scan_shadow.start(_result(), [], False, [], {"scan_engine": "rust"}, lines.append)
-        self.assertEqual(len([l for l in lines if "not wired" in l]), 1)
+
+class RustScan(unittest.TestCase):
+    """scan_engine="rust": the helper's result is the scan; anything wrong gives None so the app runs its own."""
+
+    def run_with(self, reply, old=(), exit_code=0, cancel=None):
+        with tempfile.TemporaryDirectory() as d:
+            helper = _fake_helper(d, reply, exit_code)
+            with mock.patch.object(scan_shadow, "find_helper", return_value=helper):
+                return scan_shadow.run_rust_scan(["/m"], False, list(old), {"scan_engine": "rust"}, lambda m: None, cancel_cb=cancel)
+
+    def test_a_good_reply_is_used(self):
+        tracks = [{"path": "/m/a.mp4"}]
+        self.assertEqual(self.run_with({"ok": True, "result": _result(tracks)})["tracks"], tracks)
+
+    def test_anything_wrong_falls_back(self):
+        old = [{"path": "/m/a.mp4"}]
+        self.assertIsNone(self.run_with({"ok": False, "error": "no"}))
+        self.assertIsNone(self.run_with({"ok": True, "result": {"ok": True, "tracks": []}}))
+        self.assertIsNone(self.run_with({"ok": True, "result": _result([])}, old=old))
+        self.assertIsNone(self.run_with({"ok": True, "result": _result(old)}, exit_code=3))
+        self.assertIsNone(self.run_with({"ok": True, "result": _result(old)}, cancel=lambda: True))
+        with mock.patch.object(scan_shadow, "find_helper", return_value=None):
+            self.assertIsNone(scan_shadow.run_rust_scan(["/m"], False, [], {}, lambda m: None))
 
 
 class Request(unittest.TestCase):
