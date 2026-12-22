@@ -1473,12 +1473,13 @@ class PerformanceSafetyTests(unittest.TestCase):
     def test_verified_audio_tail_can_crossfade_while_cdg_final_card_remains(self):
         trim = function_source("_maybe_trim_end_silence")
         audio_crossfade = trim.index("self._prefire_bgm_at_verified_audio_end()")
-        visual_guard = trim.index("if visual_end is None or visual_confidence < 0.85:", audio_crossfade)
+        visual_guard = trim.index("if not reached or visual_end is None:", audio_crossfade)
         self.assertLess(audio_crossfade, visual_guard)
 
+        gate = function_source("_verified_end_allowed_python")
+        self.assertIn('self.settings.get("karaoke_auto_advance", False)', gate)
+        self.assertIn("_karaoke_bgm_crossfade_enabled()", gate)
         prefire = function_source("_prefire_bgm_at_verified_audio_end_python")
-        self.assertIn('self.settings.get("karaoke_auto_advance", False)', prefire)
-        self.assertIn("_karaoke_bgm_crossfade_enabled()", prefire)
         self.assertIn("bg_music.fade_in(None, 3000, allow_during_karaoke=True)", prefire)
         self.assertIn("karaoke visuals retained until their safe endpoint", prefire)
         self.assertNotIn("_handle_media_end_safe", prefire)

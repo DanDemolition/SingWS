@@ -4763,6 +4763,7 @@ DEFAULTS = {
     # which it starts the background music, and a separate low-priority process (the Rust song-end model, singws-songend) is driven through an idealised run of the same song; [SONGEND-SHADOW]
     # logs ONLY a difference (more than 1.5 s or another reason; song lengths and numbers only, never names). The app's own decision is always the one acted on.
     "songend_shadow": True,
+    "songend_rust_owns_rules": True,         # the other song-end rules except auto-advance: Rust's answer is used even if Python's differs; false = Python keeps the last word
     "songend_rust_owns_timing": True,        # pre-start, effective duration and audio end: Rust's answer is used even if Python's differs (proven on the 2026-12-20 Intel show); false = Python keeps the last word
     "songend_drive_prestart": True,          # on by default (2026-11-28; Python keeps the last word): Rust answers the pre-start question at each tick when it agrees with Python (songend_drive.py); Python decides otherwise
     "songend_drive_floors": True,            # on by default (2026-11-28; Python keeps the last word): Rust also answers the effective-duration floor and the verified audio end when it equals Python (songend_drive.py)
@@ -23202,6 +23203,15 @@ class SoundboardStrip(QWidget):
 
 
 
+def _songend_rust_owns_rules(app) -> bool:
+    """Setting songend_rust_owns_rules (default on): Rust's answer to the song-end rules (all but auto-advance) is used even if Python's differs. Off on a stub app without settings."""
+    try:
+        settings = object.__getattribute__(app, "__dict__").get("settings")
+        return isinstance(settings, dict) and bool(settings.get("songend_rust_owns_rules", True))
+    except Exception:
+        return False
+
+
 def _songend_steps_enabled(app) -> bool:
     """Setting songend_drive_steps (default on): ask Rust the song-end step questions as well. Safe on any object (a stub app has no settings: then off)."""
     try:
@@ -31183,11 +31193,11 @@ class KaraokeApp(QWidget):
             try:
                 import songend_drive
                 _bgm = getattr(self, "bg_music", None)
-                songend_drive.decide_can_overlap(
+                can_overlap = songend_drive.decide_can_overlap(
                     bool(can_overlap), self._karaoke_bgm_crossfade_enabled(), early_auto_advance, end_silence_triggered, bool(early_end_reason),
                     _bgm is not None, bool(getattr(_bgm, "playlist", None)), bool(getattr(_bgm, "is_playing", False)),
                     bool(self.settings.get("bg_enabled", True)), bool(self.settings.get("bg_autoplay_on_idle", True)),
-                    log=_diag_rate_limited_songend,
+                    log=_diag_rate_limited_songend, own=_songend_rust_owns_rules(self),
                 )
             except Exception:
                 pass
@@ -31451,20 +31461,21 @@ class KaraokeApp(QWidget):
                 except Exception:
                     effective_playing = raw_playing
 
+            _plan = (
+                {"action": "schedule", "reset_stale": bool(raw_playing), "delay_ms": 60 if end_silence_triggered else 120}
+                if (has_bg and has_playlist and not effective_playing)
+                else {"action": "verify" if (has_bg and has_playlist) else "blocked", "reset_stale": False, "delay_ms": 0}
+            )
             if _songend_steps_enabled(self):
                 try:
                     import songend_drive
-                    _py_plan = (
-                        {"action": "schedule", "reset_stale": bool(raw_playing), "delay_ms": 60 if end_silence_triggered else 120}
-                        if (has_bg and has_playlist and not effective_playing)
-                        else {"action": "verify" if (has_bg and has_playlist) else "blocked", "reset_stale": False, "delay_ms": 0}
-                    )
-                    songend_drive.decide_resume_plan(_py_plan, has_bg, has_playlist, raw_playing, effective_playing, bool(end_silence_triggered), log=_diag_rate_limited_songend)
+                    _plan = songend_drive.decide_resume_plan(_plan, has_bg, has_playlist, raw_playing, effective_playing, bool(end_silence_triggered),
+                                                             log=_diag_rate_limited_songend, own=_songend_rust_owns_rules(self))
                 except Exception:
                     pass
-            if has_bg and has_playlist and not effective_playing:
+            if _plan["action"] == "schedule" and has_bg:
                 # Heal stale BG state before resume when flags claim 'playing' but pipeline is not active.
-                if raw_playing:
+                if _plan["reset_stale"]:
                     _diag("[BG] stale is_playing detected at karaoke end; forcing BG reset")
                     try:
                         bg.stop()
@@ -31475,7 +31486,7 @@ class KaraokeApp(QWidget):
                     except Exception:
                         pass
 
-                delay_ms = 60 if end_silence_triggered else 120
+                delay_ms = int(_plan["delay_ms"])
                 _diag(f"Starting background music with {delay_ms}ms delay (end_silence={end_silence_triggered})...")
                 self._schedule_bg_resume(delay_ms, reason="karaoke_end")
             else:
@@ -31483,7 +31494,7 @@ class KaraokeApp(QWidget):
                     f"Cannot start background music: has_bg_music={has_bg}, has_playlist={has_playlist}, "
                     f"is_playing={raw_playing}, effective_playing={effective_playing}"
                 )
-                if has_bg and has_playlist and effective_playing:
+                if _plan["action"] == "verify":
                     # The overlap/pre-start deck can report active during EOS
                     # and then fall silent as the karaoke teardown completes.
                     # Previously this early-return path never armed the same
@@ -43978,7 +43989,7 @@ class KaraokeApp(QWidget):
                 cue = getattr(self, "_karaoke_lyric_cue_s", None)
                 result = songend_drive.decide_lyric_cue_ready(
                     result, bool(self.settings.get("karaoke_end_on_lyric_cue", True)), getattr(self, "_end_silence_mode", "") == "cdg",
-                    None if cue is None else float(cue), delay, need, elapsed, remain, log=_diag_rate_limited_songend)
+                    None if cue is None else float(cue), delay, need, elapsed, remain, log=_diag_rate_limited_songend, own=_songend_rust_owns_rules(self))
             except Exception:
                 pass
         return result
@@ -44008,13 +44019,14 @@ class KaraokeApp(QWidget):
         confidence = float(getattr(result, "confidence", 0.0) or 0.0)
         reason = str(getattr(result, "reason", "analysis_unavailable") or "analysis_unavailable")
         self._karaoke_visual_end_reason = reason
+        trusted = not (not safe or visual_end is None or confidence < 0.85)
         if bool((self.__dict__.get("settings") or {}).get("songend_drive_gates", True)):
             try:
                 import songend_drive
-                songend_drive.decide_visual_end_trusted(not (not safe or visual_end is None or confidence < 0.85), safe, visual_end, confidence, log=_diag_rate_limited_songend)
+                trusted = songend_drive.decide_visual_end_trusted(trusted, safe, visual_end, confidence, log=_diag_rate_limited_songend, own=_songend_rust_owns_rules(self))
             except Exception:
                 pass
-        if not safe or visual_end is None or confidence < 0.85:
+        if not trusted or visual_end is None:
             self._karaoke_visual_end_s = None
             self._karaoke_visual_end_confidence = 0.0
             _diag(f"[END-VISUAL] CDG early completion suppressed reason={reason} file={os.path.basename(scan_path)}")
@@ -44202,32 +44214,28 @@ class KaraokeApp(QWidget):
 
 
     def _prefire_bgm_at_verified_audio_end(self) -> bool:
-        drive = bool((self.__dict__.get("settings") or {}).get("songend_drive_gates", True))
-        flags = None
-        if drive:
-            try:
-                bg = getattr(self, "bg_music", None)
-                flags = (bool(self.settings.get("karaoke_auto_advance", False)), bool(self._karaoke_bgm_crossfade_enabled()), bool(getattr(self, "_bg_crossfade_prefired", False)),
-                         bool(getattr(bg, "playlist", None)) if bg is not None else False, bool(getattr(bg, "is_playing", False)) if bg is not None else False,
-                         bool(self.settings.get("bg_enabled", True)), bool(self.settings.get("bg_autoplay_on_idle", True)))
-            except Exception:
-                flags = None
-        result = self._prefire_bgm_at_verified_audio_end_python()
-        if flags is not None:
-            try:
-                import songend_drive
-                songend_drive.decide_verified_end_allowed(result, *flags, log=_diag_rate_limited_songend)    # Python's result stands; a difference is logged
-            except Exception:
-                pass
-        return result
-
-    def _prefire_bgm_at_verified_audio_end_python(self) -> bool:
         """Fade BGM under a verified dead audio tail without ending visuals.
 
         Audio analysis is sufficient authority for an audio-only crossfade. A
         CDG may deliberately retain a nonblank final card, so visual analysis
         remains the separate authority for stopping karaoke before decoder EOS.
         """
+        bg = getattr(self, "bg_music", None)
+        allowed = KaraokeApp._verified_end_allowed_python(self)
+        if bool((self.__dict__.get("settings") or {}).get("songend_drive_gates", True)):
+            try:
+                import songend_drive
+                allowed = songend_drive.decide_verified_end_allowed(
+                    allowed, bool(self.settings.get("karaoke_auto_advance", False)), bool(self._karaoke_bgm_crossfade_enabled()), bool(getattr(self, "_bg_crossfade_prefired", False)),
+                    bool(getattr(bg, "playlist", None)), bool(getattr(bg, "is_playing", False)), bool(self.settings.get("bg_enabled", True)),
+                    bool(self.settings.get("bg_autoplay_on_idle", True)), log=_diag_rate_limited_songend, own=_songend_rust_owns_rules(self))
+            except Exception:
+                pass
+        if not allowed or bg is None:
+            return False
+        return KaraokeApp._prefire_bgm_at_verified_audio_end_python(self, allowed=True)
+
+    def _verified_end_allowed_python(self) -> bool:
         if bool(self.settings.get("karaoke_auto_advance", False)):
             return False
         if not self._karaoke_bgm_crossfade_enabled():
@@ -44242,7 +44250,13 @@ class KaraokeApp(QWidget):
             return False
         if not bool(self.settings.get("bg_enabled", True)):
             return False
-        if not bool(self.settings.get("bg_autoplay_on_idle", True)):
+        return bool(self.settings.get("bg_autoplay_on_idle", True))
+
+    def _prefire_bgm_at_verified_audio_end_python(self, allowed=None) -> bool:
+        """Start the fade. ``allowed`` is the rule's answer when the caller already has it; None asks Python's own rule."""
+        if allowed is None:
+            allowed = KaraokeApp._verified_end_allowed_python(self)
+        if not allowed:
             return False
         self._bg_crossfade_prefired = True
         try:
@@ -44375,7 +44389,8 @@ class KaraokeApp(QWidget):
         if bool(self.settings.get("songend_drive_steps", False)):
             try:
                 import songend_drive
-                songend_drive.decide_overlap_window(_in_overlap, _overlap_s, _trim_tail, float(audio_end), elapsed, log=_diag_rate_limited_songend)
+                _in_overlap = songend_drive.decide_overlap_window(_in_overlap, _overlap_s, _trim_tail, float(audio_end), elapsed, log=_diag_rate_limited_songend,
+                                                                  own=_songend_rust_owns_rules(self))
             except Exception:
                 pass
         if _in_overlap:
@@ -44394,17 +44409,15 @@ class KaraokeApp(QWidget):
         if bool(self.settings.get("karaoke_trim_verified_tail", True)):
             # A scanned endpoint is an estimate. Preserve the host's hold in
             # media time, including when mpv has no live meter to confirm it.
+            cleared = bool(not (elapsed < float(audio_end) + threshold_s) and not (not meterless and db > float(self._end_silence_db_threshold)))
             if bool(self.settings.get("songend_drive_steps", False)):
                 try:
                     import songend_drive
-                    _py_cleared = bool(not (elapsed < float(audio_end) + threshold_s) and not (not meterless and db > float(self._end_silence_db_threshold)))
-                    songend_drive.decide_tail_cleared(_py_cleared, elapsed, float(audio_end), threshold_s, None if meterless else db, float(self._end_silence_db_threshold),
-                                                      log=_diag_rate_limited_songend)
+                    cleared = songend_drive.decide_tail_cleared(cleared, elapsed, float(audio_end), threshold_s, None if meterless else db, float(self._end_silence_db_threshold),
+                                                                log=_diag_rate_limited_songend, own=_songend_rust_owns_rules(self))
                 except Exception:
                     pass
-            if elapsed < float(audio_end) + threshold_s:
-                return False
-            if not meterless and db > float(self._end_silence_db_threshold):
+            if not cleared:
                 return False
             # The audio tail has cleared the hold. Bring background music back
             # now even when the CDG ending is uncertain; only the visual gate
@@ -44412,16 +44425,15 @@ class KaraokeApp(QWidget):
             self._prefire_bgm_at_verified_audio_end()
             visual_end = getattr(self, "_karaoke_visual_end_s", None)
             visual_confidence = float(getattr(self, "_karaoke_visual_end_confidence", 0.0) or 0.0)
+            reached = bool(not (visual_end is None or visual_confidence < 0.85) and not (elapsed < float(visual_end)))
             if bool(self.settings.get("songend_drive_steps", False)):
                 try:
                     import songend_drive
-                    songend_drive.decide_visual_end_reached(bool(not (visual_end is None or visual_confidence < 0.85) and not (elapsed < float(visual_end))), visual_end,
-                                                            visual_confidence, elapsed, log=_diag_rate_limited_songend)
+                    reached = songend_drive.decide_visual_end_reached(reached, visual_end, visual_confidence, elapsed, log=_diag_rate_limited_songend,
+                                                                      own=_songend_rust_owns_rules(self))
                 except Exception:
                     pass
-            if visual_end is None or visual_confidence < 0.85:
-                return False
-            if elapsed < float(visual_end):
+            if not reached or visual_end is None:
                 return False
             if getattr(self, "_end_silence_mode", "") == "cdg":
                 gate = getattr(getattr(self, "karaoke_transport", None), "cdg_lyrics_finished", None)
@@ -44476,7 +44488,8 @@ class KaraokeApp(QWidget):
             try:
                 import songend_drive
                 self._end_silence_accum_s = songend_drive.decide_silence_accum(self._end_silence_accum_s, _accum_before, dt, None if meterless else db,
-                                                                               float(self._end_silence_db_threshold), log=_diag_rate_limited_songend)
+                                                                               float(self._end_silence_db_threshold), log=_diag_rate_limited_songend,
+                                                                               own=_songend_rust_owns_rules(self))
             except Exception:
                 pass
 
@@ -44520,7 +44533,7 @@ class KaraokeApp(QWidget):
                 threshold_s = songend_drive.decide_confident_threshold(
                     threshold_s, _threshold_before, remain, elapsed, float(visual_end),
                     float(getattr(self, "_end_silence_confident_remain_s", 6.0)), float(getattr(self, "_end_silence_confident_min_s", 0.7)),
-                    log=_diag_rate_limited_songend)
+                    log=_diag_rate_limited_songend, own=_songend_rust_owns_rules(self))
             except Exception:
                 pass
 
@@ -44634,7 +44647,9 @@ class KaraokeApp(QWidget):
         if _songend_steps_enabled(self):
             try:
                 import songend_drive
-                songend_drive.decide_eos_step({"guard": int(self._eos_guard), "fire": bool(fire)}, pre, near_end, audio_is_live, log=_diag_rate_limited_songend)
+                step = songend_drive.decide_eos_step({"guard": int(self._eos_guard), "fire": bool(fire)}, pre, near_end, audio_is_live, log=_diag_rate_limited_songend,
+                                                     own=_songend_rust_owns_rules(self))
+                self._eos_guard, fire = int(step["guard"]), bool(step["fire"])
             except Exception:
                 pass
         return fire
@@ -44663,8 +44678,11 @@ class KaraokeApp(QWidget):
         if _songend_steps_enabled(self):
             try:
                 import songend_drive
-                songend_drive.decide_stall_step({"last_pos": self._last_pos_ns, "ticks": int(self._stalled_pos_ticks), "fire": bool(fire)}, pre_last, pre_ticks, pos, is_paused,
-                                                audio_is_live, playing, near_end, log=_diag_rate_limited_songend)
+                step = songend_drive.decide_stall_step({"last_pos": self._last_pos_ns, "ticks": int(self._stalled_pos_ticks), "fire": bool(fire)}, pre_last, pre_ticks, pos, is_paused,
+                                                       audio_is_live, playing, near_end, log=_diag_rate_limited_songend, own=_songend_rust_owns_rules(self))
+                self._last_pos_ns, self._stalled_pos_ticks, fire = step["last_pos"], int(step["ticks"]), bool(step["fire"])
+                if fire:
+                    self._eos_guard = 0
             except Exception:
                 pass
         return fire

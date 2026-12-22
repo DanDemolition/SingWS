@@ -1772,7 +1772,8 @@ class BackgroundMusicSoundboardHandoffTests(unittest.TestCase):
         self.assertEqual((single.current_index, single.stops, single.preloads), (0, 1, 1))
 
     def test_prestarted_overlap_also_arms_verification_at_song_end(self):
-        self.assertIn("if has_bg and has_playlist and effective_playing:", self.media_end)
+        self.assertIn('if _plan["action"] == "verify":', self.media_end)
+        self.assertIn("if (has_bg and has_playlist and not effective_playing)", self.media_end)
         self.assertIn("overlap already active at karaoke end", self.media_end)
         self.assertIn("self._bg_resume_verify_retried = False", self.media_end)
         self.assertIn("self._bg_resume_verify_recovered = False", self.media_end)

@@ -334,5 +334,27 @@ class RustOwnsTimingTests(unittest.TestCase):
             self.assertTrue(drive.decide_prestart(True, 3 * NS, 5.0, own=True, **FLAGS)[0])
 
 
+class RustOwnsRulesTests(unittest.TestCase):
+    """songend_rust_owns_rules: every rule but auto-advance takes Rust's answer on a difference, and Python's when Rust cannot answer."""
+
+    def test_rust_wins_a_difference(self):
+        with mock.patch.object(drive, "_ask", return_value=(False, True)):
+            self.assertFalse(drive.decide_can_overlap(True, True, False, False, False, True, True, False, True, True, own=True))
+            self.assertTrue(drive.decide_can_overlap(True, True, False, False, False, True, True, False, True, True))
+        with mock.patch.object(drive, "_ask", return_value=(2.5, True)):
+            self.assertEqual(drive.decide_silence_accum(1.0, 0.5, 0.5, None, -40.0, own=True), 2.5)
+        with mock.patch.object(drive, "_ask", return_value=({"guard": 0, "fire": True}, True)):
+            self.assertEqual(drive.decide_eos_step({"guard": 1, "fire": False}, 1, True, False, own=True), {"guard": 0, "fire": True})
+
+    def test_python_stands_when_rust_cannot_answer_or_answers_in_the_wrong_shape(self):
+        with mock.patch.object(drive, "_ask", return_value=(None, False)):
+            self.assertTrue(drive.decide_tail_cleared(True, 1.0, 1.0, 1.0, None, -40.0, own=True))
+        with mock.patch.object(drive, "_ask", return_value=({"fire": True}, True)):
+            self.assertEqual(drive.decide_eos_step({"guard": 1, "fire": False}, 1, True, False, own=True), {"guard": 1, "fire": False})
+
+    def test_auto_advance_is_not_owned(self):
+        self.assertNotIn("own", drive.decide_auto_advance.__code__.co_varnames)
+
+
 if __name__ == "__main__":
     unittest.main()
