@@ -403,7 +403,10 @@ def _timbre(mag: np.ndarray, melfb: np.ndarray, n_mfcc: int = 12) -> np.ndarray:
     # not loudness — otherwise a quiet→loud jump dwarfs every other boundary.
     from scipy.fft import dct
     logmel = np.log(mag @ melfb.T + 1e-6)
-    return dct(logmel, type=2, axis=1, norm="ortho")[:, 1:n_mfcc + 1].astype(np.float32)
+    out = dct(logmel, type=2, axis=1, norm="ortho")[:, 1:n_mfcc + 1].astype(np.float32)
+    # A flat spectrum (digital silence) has no shape: what is left is rounding noise, and normalising it would give silence a random "timbre".
+    out[np.linalg.norm(out, axis=1) < 1e-3] = 0.0
+    return out
 
 
 def _l2norm_rows(x: np.ndarray) -> np.ndarray:
@@ -565,7 +568,8 @@ def detect_sections(pcm: np.ndarray, sr: int, bpm: Optional[float] = None,
 # ───────────────────────────── tempo (BPM) estimate ─────────────────────────
 # Bump when the analysis algorithm changes so cached results are recomputed.
 # v2: sub-BPM precision (parabolic interpolation) + interpolated beat phase.
-ANALYSIS_VERSION = 2
+# v3: silent frames carry no timbre (section markers no longer depend on rounding noise).
+ANALYSIS_VERSION = 3
 
 def _onset_envelope(pcm: np.ndarray, sr: int):
     """Positive spectral-flux onset envelope + frames-per-second. (None, 0) on failure."""

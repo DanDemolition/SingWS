@@ -124,5 +124,32 @@ class NoLibraryTests(ShadowBase):
         self.assertIn("known=none_vs_zero", suggest[0])
 
 
+class RustEngine(unittest.TestCase):
+    """phrase_engine="rust": the editor's answers come from Rust; "python" or no answer gives None so the editor runs its own."""
+
+    def tearDown(self):
+        phrase_shadow.set_engine("python")
+
+    def test_off_means_python(self):
+        phrase_shadow.set_engine("python")
+        self.assertEqual(phrase_shadow.rust_tempo([], 16000), (False, None))
+        self.assertIsNone(phrase_shadow.rust_waveform([], 16000, 100, None))
+
+    @unittest.skipIf(phrase_shadow._library() is None, "libsingws_dsp_ffi is not built here")
+    def test_rust_answers_in_the_editors_shapes(self):
+        import numpy as np
+        phrase_shadow.set_engine("rust")
+        t = np.arange(16000 * 12) / 16000
+        pcm = (np.sin(2 * np.pi * 220 * t) * (np.mod(t, 0.5) < 0.1)).astype(np.float32)
+        peaks, bpm, suggested, sections = phrase_shadow.rust_waveform(pcm, 16000, 100, None)
+        self.assertEqual(peaks.shape, (100, 2))
+        self.assertAlmostEqual(bpm, 120.0, delta=0.5)
+        self.assertIsInstance(suggested, float)
+        self.assertIsInstance(sections, list)
+        answered, tempo = phrase_shadow.rust_tempo(pcm, 16000)
+        self.assertTrue(answered)
+        self.assertEqual(set(tempo), {"bpm", "first_beat", "confidence"})
+
+
 if __name__ == "__main__":
     unittest.main()

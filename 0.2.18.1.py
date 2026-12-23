@@ -1962,6 +1962,7 @@ def _start_shadow_for(settings, flag="start_shadow"):
             _START_SHADOW = start_shadow.StartShadow(_diag)
             _diag(f"[START-SHADOW] enabled available={int(_START_SHADOW.available)}")
         _START_SHADOW.drive = bool((settings or {}).get("start_drive", False))
+        _START_SHADOW.own = bool((settings or {}).get("start_rust_owns_rules", False))
         return _START_SHADOW if _START_SHADOW.available else None
     except Exception:
         return None
@@ -4726,6 +4727,7 @@ DEFAULTS = {
     "queue_shadow": True,
     # Waveform-editor shadow (2026-11-15): the Rust analysis (singws-phrase) runs on the same samples as phrase_detect.py and the answers are compared and LOGGED
     # ([PHRASE-SHADOW]); the editor always uses Python's. Default on (log only), read once at launch. NOT in _RUST_EVIDENCE_FLAGS (the Rust settings migration mirrors that list).
+    "phrase_engine": "rust",                 # beat, suggested start, sections and waveform in the editor come from Rust; "python" = the old analysis (phrase_shadow then compares)
     "phrase_shadow": True,
     # KaraFun web player twin (2026-11-15): the Rust port of the player's sign-in service and song lifecycle hears the same events as karafun_web.py / karafun_web_host.py
     # and its answers are compared and LOGGED ([KFWEB-SHADOW]); Python always acts. "shadow" (default) compares, "python" switches it off, "rust" is reserved for the day Rust
@@ -4792,6 +4794,7 @@ DEFAULTS = {
     # Stage A5 start drive: with start_shadow on, every compared start decision (pick, route, engine, transport, zip args, confirmed, display, rotation, plan) logs a
     # [START-DRIVE] line with the retained Python answer, Rust's answer and the one selected. Rust's answer is selected only when it equals Python's; Python wins every
     # disagreement, so playback is identical either way. DEFAULT ON (operator, 2026-10-31). Needs start_shadow.
+    "start_rust_owns_rules": True,           # who sings next and the artist/title shown: Rust's answer is used when Python's differs; false = Python keeps the last word
     "start_drive": True,
     # Read-only waitlist snapshot for the Rust shell: whenever the waiting-for-add view would refresh, write waitlist_snapshot.json (the waiting, pending and
     # removed-tonight requests plus the app's own "already in the queue" and "first turn tonight" answers). The app never reads it back. Default on.
@@ -15711,10 +15714,13 @@ class _BpmDetectWorker(QObject):
         try:
             pcm = phrase_detect.decode_pcm_mono(self.audio_path, sr=16000)
             _t0 = time.monotonic()
-            res = phrase_detect.estimate_tempo_and_beat(pcm, 16000)
+            import phrase_shadow
+            _by_rust, res = phrase_shadow.rust_tempo(pcm, 16000)
+            if not _by_rust:
+                res = phrase_detect.estimate_tempo_and_beat(pcm, 16000)
             try:
-                import phrase_shadow
-                phrase_shadow.compare_tempo(pcm, 16000, res, (time.monotonic() - _t0) * 1000.0)
+                if not _by_rust:
+                    phrase_shadow.compare_tempo(pcm, 16000, res, (time.monotonic() - _t0) * 1000.0)
             except Exception:
                 pass
             if res and res.get("bpm"):
@@ -16214,30 +16220,34 @@ class WaveformDecodeWorker(QObject):
             import phrase_detect
             sr = 16000  # enough spectral resolution for chroma/timbre/tempo
             pcm = phrase_detect.decode_pcm_mono(self.audio_path, sr=sr)
-            _t0 = time.monotonic()
-            peaks = phrase_detect.peaks(pcm, self.n_cols)
-            bpm = self.bpm
-            if not bpm or float(bpm) <= 0:
+            import phrase_shadow
+            by_rust = phrase_shadow.rust_waveform(pcm, sr, self.n_cols, self.bpm)
+            if by_rust is not None:
+                peaks, bpm_out, suggested, sections = by_rust
+            else:
+                _t0 = time.monotonic()
+                peaks = phrase_detect.peaks(pcm, self.n_cols)
+                bpm = self.bpm
+                if not bpm or float(bpm) <= 0:
+                    try:
+                        bpm = phrase_detect.estimate_bpm(pcm, sr)
+                    except Exception as e:
+                        _diag(f"[PHRASE-WAVEFORM] bpm estimate failed: {e}")
+                        bpm = None
+                if bpm and float(bpm) > 0:
+                    bpm_out = float(bpm)
+                s = phrase_detect.suggest_start(pcm, sr, bpm=(bpm_out or None))
+                if s is not None:
+                    suggested = float(s)
                 try:
-                    bpm = phrase_detect.estimate_bpm(pcm, sr)
+                    sections = phrase_detect.detect_sections(pcm, sr, bpm=(bpm_out or None))
                 except Exception as e:
-                    _diag(f"[PHRASE-WAVEFORM] bpm estimate failed: {e}")
-                    bpm = None
-            if bpm and float(bpm) > 0:
-                bpm_out = float(bpm)
-            s = phrase_detect.suggest_start(pcm, sr, bpm=(bpm_out or None))
-            if s is not None:
-                suggested = float(s)
-            try:
-                sections = phrase_detect.detect_sections(pcm, sr, bpm=(bpm_out or None))
-            except Exception as e:
-                _diag(f"[PHRASE-WAVEFORM] section detection failed: {e}")
-                sections = []
-            try:
-                import phrase_shadow
-                phrase_shadow.compare_waveform(pcm, sr, self.n_cols, self.bpm, peaks, bpm_out, suggested, sections, (time.monotonic() - _t0) * 1000.0)
-            except Exception:
-                pass
+                    _diag(f"[PHRASE-WAVEFORM] section detection failed: {e}")
+                    sections = []
+                try:
+                        phrase_shadow.compare_waveform(pcm, sr, self.n_cols, self.bpm, peaks, bpm_out, suggested, sections, (time.monotonic() - _t0) * 1000.0)
+                except Exception:
+                    pass
         except Exception as e:
             try:
                 _diag(f"[PHRASE-WAVEFORM] decode failed: {e}")
@@ -23805,6 +23815,7 @@ class KaraokeApp(QWidget):
         try:
             import phrase_shadow
             phrase_shadow.configure(bool(self.settings.get("phrase_shadow", True)), _diag)
+            phrase_shadow.set_engine(self.settings.get("phrase_engine", "rust"))
         except Exception:
             pass
         if _migrate_rust_evidence_defaults(self.settings) or getattr(self, "_rust_defaults_just_migrated", False):
@@ -59165,9 +59176,14 @@ class KaraokeApp(QWidget):
 
             if _pick_facts is not None:
                 try:
-                    _pick_shadow.check_pick(_pick_facts, next((_i for _i, _s in enumerate(queue_snapshot) if _s is singer), None), first_non_skipped_idx if first_non_skipped_idx >= 0 else None,
+                    _pick_agree = _pick_shadow.check_pick(_pick_facts, next((_i for _i, _s in enumerate(queue_snapshot) if _s is singer), None), first_non_skipped_idx if first_non_skipped_idx >= 0 else None,
                                             [next((_i for _i, _s in enumerate(queue_snapshot) if _s is _x), -1) for _x in self.queue],
                                             _pick_setting_locked and not bool(self.settings.get("rotation_locked", False)), _pick_mode, _pick_setting_locked)
+                    if _pick_agree is False and _pick_shadow.own:
+                        import start_shadow
+                        _rust_pick = start_shadow.pick_override(_pick_shadow.last_pick, queue_snapshot)
+                        if _rust_pick is not None:
+                            singer, first_non_skipped_idx, self.queue = _rust_pick
                 except Exception:
                     pass
             # If no non-skipped songs (empty or all skipped), move to bottom and STOP
@@ -59452,8 +59468,10 @@ class KaraokeApp(QWidget):
         try:
             _ds = _start_shadow_for(self.settings)
             if _ds is not None and isinstance(display_name, str):
-                _ds.check_display(artist, title, str(entry.get("artist") or "") if isinstance(entry, dict) else "",
-                                  str(entry.get("title") or "") if isinstance(entry, dict) else "", _display_fallback)
+                _agree = _ds.check_display(artist, title, str(entry.get("artist") or "") if isinstance(entry, dict) else "",
+                                           str(entry.get("title") or "") if isinstance(entry, dict) else "", _display_fallback)
+                if _agree is False and _ds.own:
+                    artist, title = str(_ds.last_display["artist"]), str(_ds.last_display["title"])
         except Exception:
             pass
         singer_display = duet_display if duet_display else singer.get("name", "")

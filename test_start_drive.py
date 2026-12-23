@@ -53,6 +53,23 @@ class Selection(unittest.TestCase):
         self.assertIsNone(shadow._drive("route", True, "mp4", "mp4"))
 
 
+class RustOwns(unittest.TestCase):
+    def test_pick_and_display_take_rusts_answer_and_others_do_not(self):
+        lines = []
+        shadow = start_shadow.StartShadow(lines.append)
+        shadow.drive = shadow.own = True
+        shadow._drive("pick", False, "a", "b")
+        shadow._drive("engine", False, "a", "b")
+        owners = [(LINE.match(x).group(1), LINE.match(x).group(5)) for x in lines]
+        self.assertEqual(owners, [("pick", "rust"), ("engine", "python-fallback")])
+
+    def test_a_pick_that_does_not_fit_the_queue_is_refused(self):
+        queue = [{"songs": [1]}, {"songs": [1, 2]}]
+        self.assertEqual(start_shadow.pick_override({"singer": 1, "song": 1, "queue": [0]}, queue), (queue[1], 1, [queue[0]]))
+        for bad in ({"singer": 1, "song": 2, "queue": [0]}, {"singer": 1, "song": 0, "queue": [1]}, {"singer": None, "song": None, "queue": [0, 1]}, None):
+            self.assertIsNone(start_shadow.pick_override(bad, queue))
+
+
 class FakeLib:
     """A start library that answers every call with one canned JSON object."""
 

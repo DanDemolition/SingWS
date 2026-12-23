@@ -74,6 +74,9 @@ class StartShadow:
         self.plan_off = False        # set after one plan call was too slow
         self.drive = False           # setting start_drive, refreshed by the app on every lookup (see _start_shadow_for); default off
         self.drive_disagreements = 0
+        self.own = False             # setting start_rust_owns_rules: on a difference Rust's pick and artist/title are used (the app applies last_pick / last_display)
+        self.last_pick = None
+        self.last_display = None
         self._perf_pending = False   # the shadow's own model of "a song is stored, waiting for its sung / not-sung decision"
 
     def _say(self, text):
@@ -92,6 +95,8 @@ class StartShadow:
             selected, disagreed, owner = select_start_decision(python_value, rust_value, True, agree)
             if disagreed:
                 self.drive_disagreements += 1
+                if self.own and name in ("pick", "display"):
+                    selected, owner = rust_value, "rust"
 
             def show(v):
                 return json.dumps(v, default=str, sort_keys=True)[:400]
@@ -160,6 +165,7 @@ class StartShadow:
                 self._say(f"display call failed code={n}")
                 return None
             got = json.loads(buf.raw[:n].decode())
+            self.last_display = got
             want = {"artist": str(artist), "title": str(title)}
             self.checks += 1
             agree = got == want
@@ -462,6 +468,7 @@ class StartShadow:
                 self._say(f"pick call failed code={n}")
                 return None
             got = json.loads(buf.raw[:n].decode())
+            self.last_pick = got
             want = {"singer": singer, "song": song, "queue": list(queue) if queue is not None else got["queue"], "lock_cleared": bool(lock_cleared)}
             self.checks += 1
             agree = got == want
@@ -513,6 +520,20 @@ class StartShadow:
 def engine_facts(want_rust, supports, engine, voice_error=False):
     """The request for `_karaoke_rust_voice_for_song`'s decision. `engine` is "none", "headless" or "running"."""
     return {"op": "engine", "want_rust": bool(want_rust), "supports_shadow_audio": bool(supports), "engine": str(engine), "voice_error": bool(voice_error)}
+
+
+def pick_override(got, snapshot):
+    """Rust's pick applied to the queue as it was before the pick: (singer, song index, queue without that singer). None when the answer names nobody or does not
+    fit the queue exactly (every other singer once), so the app's own pick stands."""
+    try:
+        singer, song, order = got["singer"], got["song"], list(got["queue"])
+        if not isinstance(singer, int) or not isinstance(song, int) or singer < 0 or song < 0:
+            return None
+        if sorted(order + [singer]) != list(range(len(snapshot))) or song >= len(snapshot[singer].get("songs", [])):
+            return None
+        return snapshot[singer], song, [snapshot[i] for i in order]
+    except Exception:
+        return None
 
 
 def pick_facts(queue):

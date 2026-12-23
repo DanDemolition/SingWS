@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 import phrase_detect as pd  # noqa: E402
 
 CLI = os.environ.get("CARGO_TARGET_DIR", os.path.expanduser("~/.cache/singws-rust-target-karafun")) + "/release/singws-phrase"
-SR = 8000
+SR = 16000  # the rate the waveform editor decodes at
 
 
 def audio_for(path: Path):

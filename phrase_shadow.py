@@ -1,5 +1,5 @@
 """Shadow for the waveform editor's analysis: the Rust port (`singws-phrase`, called through `singws_phrase_json` in libsingws_dsp_ffi) is run on the SAME samples as
-`phrase_detect.py` (numpy/scipy) and the two answers are compared. SHADOW ONLY: the editor always uses Python's answer; every function here swallows its own errors, so a
+`phrase_detect.py` (numpy/scipy) and the two answers are compared. With setting ``phrase_engine`` = "python" this is shadow only; every function here swallows its own errors, so a
 missing dylib or a crash in here cannot affect the editor or a show. On by default (setting ``phrase_shadow``, read once at launch). It runs on the editor's own worker
 threads, after Python has finished, so it never delays the first answer.
 
@@ -23,6 +23,7 @@ _loaded = False
 _enabled = False
 _log = lambda text: None  # noqa: E731
 _OUT_CAP = 1 << 20
+_answered = False   # whether the last Rust call answered (its answer may itself be None); calls come from one editor worker at a time
 
 BPM_TOL = 0.05
 FIRST_BEAT_TOL = 0.02
@@ -43,6 +44,57 @@ def configure(enabled: bool, log) -> None:
 
 def enabled() -> bool:
     return _enabled and _library() is not None
+
+
+_engine = "python"
+
+
+def set_engine(value) -> None:
+    """Setting ``phrase_engine``: "rust" = the editor's analysis is Rust's (``rust_tempo`` / ``rust_waveform``), Python only when Rust cannot answer."""
+    global _engine
+    _engine = "rust" if str(value or "").strip().lower() == "rust" else "python"
+    if _engine == "rust":
+        _say(f"engine=rust available={int(_library() is not None)}")
+
+
+def rust_tempo(pcm, sr: int):
+    """(True, {bpm, first_beat, confidence} or None) from Rust, or (False, None): use Python."""
+    if _engine != "rust" or _library() is None:
+        return False, None
+    try:
+        answer, _ms = _rust({"op": "tempo", "sr": int(sr), "min": 70.0, "max": 180.0}, pcm)
+        return (True, answer) if _answered else (False, None)
+    except Exception as exc:
+        _say(f"engine tempo error: {type(exc).__name__}")
+        return False, None
+
+
+def rust_waveform(pcm, sr: int, n_cols: int, bpm):
+    """The editor's analysis from Rust: (peaks, bpm or 0.0, suggested or -1.0, sections), or None: use Python."""
+    if _engine != "rust" or _library() is None:
+        return None
+    try:
+        import numpy as np
+
+        def ask(request):
+            value, _ms = _rust(dict(request, sr=int(sr)), pcm)
+            if not _answered:
+                raise RuntimeError("no answer")
+            return value
+
+        peaks = np.array(ask({"op": "peaks", "n_cols": int(n_cols)}), dtype=np.float32)
+        if peaks.shape != (max(1, int(n_cols)), 2):
+            return None
+        if not bpm or float(bpm) <= 0:
+            tempo = ask({"op": "tempo", "min": 70.0, "max": 180.0})
+            bpm = tempo["bpm"] if tempo else None
+        bpm = float(bpm) if bpm and float(bpm) > 0 else None
+        suggested = ask({"op": "suggest_start", "bpm": bpm, "fraction": 0.35})
+        sections = ask({"op": "sections", "bpm": bpm})
+        return peaks, bpm or 0.0, -1.0 if suggested is None else float(suggested), list(sections)
+    except Exception as exc:
+        _say(f"engine waveform error: {type(exc).__name__}")
+        return None
 
 
 def _say(text: str) -> None:
@@ -75,6 +127,8 @@ def _library():
 
 def _rust(request: dict, pcm=None):
     """Run one op in Rust: returns (answer_value, milliseconds), or (None, 0) when it could not answer."""
+    global _answered
+    _answered = False
     lib = _library()
     if lib is None:
         return None, 0.0
@@ -91,6 +145,7 @@ def _rust(request: dict, pcm=None):
     if "err" in answer:
         _say(f"rust error op={request.get('op')}")
         return None, ms
+    _answered = True
     return answer.get("v"), ms
 
 

@@ -90,7 +90,9 @@ fn timbre(mag: &[Vec<f64>], melfb: &[Vec<f64>]) -> Vec<Vec<f64>> {
     mag.iter()
         .map(|row| {
             let logmel: Vec<f64> = melfb.iter().map(|f| (f.iter().zip(row).map(|(a, b)| a * b).sum::<f64>() + 1e-6).ln()).collect();
-            dct2_ortho(&logmel)[1..13].to_vec()
+            let c = dct2_ortho(&logmel)[1..13].to_vec();
+            // A flat spectrum (digital silence) has no shape: rounding noise only (see phrase_detect.py `_timbre`).
+            if c.iter().map(|v| v * v).sum::<f64>().sqrt() < 1e-3 { vec![0.0; 12] } else { c }
         })
         .collect()
 }
