@@ -11,10 +11,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 /// The helper executables the Python app bundles next to itself (the Rust shell must be able to start every one of them on this Mac).
-const HELPERS: [&str; 10] = [
-    "singws-mac-probe", "singws-logpack", "singws-relaymsg", "singws-update", "singws-queue-state", "singws-netslice", "singws-scan-cli", "singws-analyze",
-    "singws-settingsmig", "singws-songend",
-];
+const HELPERS: [&str; 4] = ["singws-queue-state", "singws-scan-cli", "singws-analyze", "singws-songend"];
 
 pub fn requested<I: Iterator<Item = String>>(mut args: I) -> Option<String> {
     while let Some(a) = args.next() {

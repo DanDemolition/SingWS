@@ -300,9 +300,9 @@ class SongEndDrive(unittest.TestCase):
     def test_every_shadow_and_drive_the_app_has_is_on_by_default(self):
         mod = self.main_module()
         off = [k for k in ("transport_shadow", "transport_drive", "transport_drive_media_end", "transport_drive_watchdog", "queue_shadow", "plan_shadow", "plan_shadow_live",
-                           "start_shadow", "start_drive", "settings_shadow", "store_shadow", "wire_shadow", "platform_shadow", "logpack_shadow", "settings_migrate_shadow",
-                           "songend_shadow", "songend_drive_prestart", "songend_drive_floors", "songend_drive_gates", "relay_msg_shadow", "net_slice_shadow", "queue_state_shadow",
-                           "update_shadow", "phrase_shadow", "publish_live_state", "mac_shim_keep_awake", "karafun_prewarm") if mod.DEFAULTS.get(k) is not True]
+                           "start_shadow", "start_drive", "settings_shadow", "store_shadow", "wire_shadow",
+                           "songend_shadow", "songend_drive_prestart", "songend_drive_floors", "songend_drive_gates", "queue_state_shadow",
+                           "phrase_shadow", "publish_live_state", "mac_shim_keep_awake", "karafun_prewarm") if mod.DEFAULTS.get(k) is not True]
         self.assertEqual(off, [])
         self.assertEqual(mod.DEFAULTS.get("karafun_web_engine"), "rust")
         self.assertEqual(mod.DEFAULTS.get("shell_commands"), "apply")

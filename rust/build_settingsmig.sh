@@ -1,6 +1,6 @@
 #!/bin/bash
-# Build the singws-settingsmig helper (startup settings migrations) for both Mac architectures into native/singws_settingsmig/<arch>/ (macOS 12.3 minimum). The installer specs
-# bundle the matching one; without it the settings_migrate_shadow setting is silently skipped.
+# Build the singws-settingsmig helper (startup settings migrations) for both Mac architectures into native/singws_settingsmig/<arch>/ (macOS 12.3 minimum). 
+# Not bundled or called by the app at present; kept for the parity tools and a later takeover.
 #   ./rust/build_settingsmig.sh
 set -euo pipefail
 cd "$(dirname "$0")"

@@ -1173,9 +1173,6 @@ class IndexBuildThread(QThread):
             self.done.emit(False, f"Import failed: {e}")
 
 
-_UPDATE_SHADOW_ON = True
-
-
 def _version_key(value: str) -> tuple:
     parts = []
     for part in re.split(r"[^0-9]+", str(value or "").lstrip("vV")):
@@ -1314,15 +1311,6 @@ class GitHubUpdateWorker(QThread):
             "source": "manifest",
         }
 
-    def _update_shadow(self, kind: str, payload, info) -> None:
-        """Log-only (update_shadow.py): never alters ``info``; every failure is swallowed."""
-        try:
-            if _UPDATE_SHADOW_ON:
-                import update_shadow
-                update_shadow.observe(kind, payload, info, self.current_version, _diag)
-        except Exception:
-            pass
-
     def _download_asset(self, info: dict) -> dict:
         asset = dict(info.get("asset") or {})
         url = str(asset.get("browser_download_url") or "")
@@ -1383,11 +1371,9 @@ class GitHubUpdateWorker(QThread):
             try:
                 manifest = self._fetch_release_manifest()
                 info = self._manifest_info(manifest)
-                self._update_shadow("manifest_info", manifest, info)
             except Exception as manifest_error:
                 release = self._fetch_latest_release()
                 info = self._release_info(release)
-                self._update_shadow("release_info", release, info)
                 info["manifest_error"] = str(manifest_error)
                 info["source"] = "github_api"
             _perf_log_if_slow("github_update_check", (time.perf_counter() - started) * 1000.0)
@@ -1479,28 +1465,14 @@ class SongbookUploadThread(QThread):
 
             self.progress_text.emit(f"Uploading {len(rows):,} songs to the server...")
             headers = {"X-API-Key": self.api_key} if self.api_key else {}
-            shadow_post = None
-            try:
-                import net_slice_shadow
-                if _NET_SLICE_SHADOW_ON and net_slice_shadow._helper() is not None:
-                    shadow_post = net_slice_shadow.RecordingPost(requests)   # forwards the call unchanged; log-only comparison (net_slice_shadow.py)
-            except Exception:
-                shadow_post = None
             with open(tmp_path, "rb") as f:
-                resp = (shadow_post or requests).post(
+                resp = requests.post(
                     f"{self.base_url}/api/v1/upload_songbook.php",
                     data={"user": self.tenant, "tenant": self.tenant},
                     files={"songbook_csv": ("songbook.csv", f, "text/csv")},
                     headers=headers,
                     timeout=180,
                 )
-            if shadow_post is not None:
-                try:
-                    batch = net_slice_shadow.songbook_batch(self.base_url, self.tenant, self.api_key, self.tracks, shadow_post.calls)
-                    if batch:
-                        net_slice_shadow.submit([batch], _diag)
-                except Exception:
-                    pass
 
             try:
                 data = resp.json()
@@ -2695,15 +2667,6 @@ def _start_memory_burst_probe() -> None:
     threading.Thread(target=loop, name="memory-burst-probe", daemon=True).start()
 
 
-def _load_settings_for_shadow() -> dict:
-    """Read-only look at settings.json for the log-package shadow (the live self.settings is not reachable from module-level packaging)."""
-    try:
-        data = json.loads(SETTINGS_PATH.read_text(encoding="utf-8") or "{}") if SETTINGS_PATH.exists() else {}
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
-
-
 def _build_last_show_package(days: int = 7, *, crash_log: str | Path | None = None) -> dict:
     """Create a sanitized ZIP holding the log of the last show (one run of the app, even across midnight).
 
@@ -2715,7 +2678,7 @@ def _build_last_show_package(days: int = 7, *, crash_log: str | Path | None = No
     # Asynchronous log writes mean the most recent lines may still be queued;
     # a bundle that stops short of the problem is not worth sending.
     flush_log_queue()
-    shadow_now = time.time()
+    now = time.time()
     # Crash reports and freeze stacks are attached as their own files below, never merged into the show's log lines (where the last-show slice dropped them).
     found = [p for p in _recent_log_files(days) if not (p.name.startswith("crash_report_") or p.name == "singws_stall_stacks.log")]
 
@@ -2728,13 +2691,11 @@ def _build_last_show_package(days: int = 7, *, crash_log: str | Path | None = No
     found.sort(key=lambda path: (_mtime(path), path.name))        # oldest first: midnight rotation makes names sort wrongly
     lines: list[str] = []
     used: list[Path] = []
-    shadow_texts: dict[str, str] = {}
     for path in found:
         try:
             text = Path(path).read_text(encoding="utf-8", errors="replace")
         except Exception:
             continue
-        shadow_texts[Path(path).name] = text
         if text and not text.endswith("\n"):
             text += "\n"
         used.append(Path(path))
@@ -2749,12 +2710,12 @@ def _build_last_show_package(days: int = 7, *, crash_log: str | Path | None = No
             pass
     # Recent crash reports and the freeze stacks go in every package (2026-12-12: James's logs showed a crash and 24-32 s freezes, but the files that explain them stayed on his Mac).
     try:
-        recent = [c for c in LOGS_DIR.glob("crash_report_*.log") if c.is_file() and shadow_now - c.stat().st_mtime < days * 86400]
+        recent = [c for c in LOGS_DIR.glob("crash_report_*.log") if c.is_file() and now - c.stat().st_mtime < days * 86400]
         for cp in sorted(recent, key=lambda c: c.stat().st_mtime)[-5:]:
             if cp not in used and cp not in extra:
                 extra.append(cp)
         stacks = LOGS_DIR / "singws_stall_stacks.log"
-        if stacks.is_file() and shadow_now - stacks.stat().st_mtime < days * 86400 and stacks not in used:
+        if stacks.is_file() and now - stacks.stat().st_mtime < days * 86400 and stacks not in used:
             extra.append(stacks)
     except Exception:
         pass
@@ -2773,32 +2734,18 @@ def _build_last_show_package(days: int = 7, *, crash_log: str | Path | None = No
     # end-of-central-directory record, indistinguishable from a real bundle
     # until you try to open it).
     building = package.with_suffix(".zip.partial")
-    shadow_text = None
-    shadow_extra_raw: list[str] = []
-    shadow_extra_out: list[str] = []
     try:
         with zipfile.ZipFile(building, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             if show_lines:
-                shadow_text = _sanitize_log_text(header + "".join(show_lines))
-                zf.writestr(f"singws_last_show_{stamp}.log", shadow_text)
+                zf.writestr(f"singws_last_show_{stamp}.log", _sanitize_log_text(header + "".join(show_lines)))
             for path in extra:
                 try:
                     raw = path.read_text(encoding="utf-8", errors="replace")
                     body = _sanitize_log_text(raw)
                     zf.writestr(path.name, body)
-                    shadow_extra_raw.append(raw)
-                    shadow_extra_out.append(body)
                 except Exception as exc:
                     zf.writestr(f"{path.name}.error.txt", f"Failed to read {path.name}: {exc}")
         os.replace(building, package)
-        try:
-            import logpack_shadow
-            logpack_shadow.start(
-                _load_settings_for_shadow(), logging.info, logs_dir=LOGS_DIR, days=days, now=shadow_now, texts=shadow_texts,
-                extra_texts=shadow_extra_raw,
-                py={"text": shadow_text, "window": window, "used": [p.name for p in used], "extras": shadow_extra_out})
-        except Exception:
-            pass
         return {"package": package, "files": used + extra, "window": window, "error": ""}
     except BaseException as exc:
         # BaseException so a MemoryError — the likely cause when this ran with
@@ -2844,25 +2791,11 @@ def send_log_package_to_developer(settings: dict, package_path: Path, *, reason:
             "build_id": APP_VERSION, "platform": f"{platform.system()} {platform.machine()} {platform.mac_ver()[0]}".strip(),
             "session_window": window,
         }
-        shadow_post = None
-        try:
-            import net_slice_shadow
-            if _NET_SLICE_SHADOW_ON and net_slice_shadow._helper() is not None:
-                shadow_post = net_slice_shadow.RecordingPost(requests)   # forwards the call unchanged; log-only comparison (net_slice_shadow.py)
-        except Exception:
-            shadow_post = None
-        response = (shadow_post or requests).post(
+        response = requests.post(
             f"{config['base']}/api/v1/support_logs.php", data=data,
             files={"logs": (name, Path(package_path).read_bytes(), "application/zip")},
             headers={"X-API-Key": config["key"], "Accept": "application/json"}, timeout=30,
         )
-        if shadow_post is not None:
-            try:
-                batch = net_slice_shadow.support_log_batch(settings, package_path, shadow_post.calls)
-                if batch:
-                    net_slice_shadow.submit([batch], _diag)
-            except Exception:
-                pass
         try:
             body = response.json()
         except Exception:
@@ -3391,9 +3324,6 @@ def remote_request_song_key(singer: str = "", artist: str = "", title: str = "")
     parts = [norm(singer), norm(artist), norm(title)]
     return "|".join(parts)
 
-_NET_SLICE_SHADOW_ON = False
-
-
 def probe_network_sync_status(
     base_url: str,
     tenant: str,
@@ -3402,26 +3332,8 @@ def probe_network_sync_status(
     timeout_sec: float = 6.0,
     requests_module=None,
 ) -> dict:
-    """The sync probe. With the Stage E net_slice_shadow on, the same call is observed through a stand-in for `requests` that forwards every call
-    unchanged, and a Rust helper replays the decision log-only (net_slice_shadow.py); the dict returned is always the one computed here."""
-    rec = None
-    if _NET_SLICE_SHADOW_ON and requests_module is None:
-        try:
-            import net_slice_shadow
-            if net_slice_shadow._helper() is not None:
-                rec = net_slice_shadow.RecordingRequests(requests)
-                requests_module = rec
-        except Exception:
-            rec = None
-    result = _probe_network_sync_status_impl(base_url, tenant, api_key, timeout_sec=timeout_sec, requests_module=requests_module)
-    if rec is not None:
-        try:
-            batch = net_slice_shadow.probe_batch(base_url, tenant, api_key, timeout_sec, rec.calls, result)
-            if batch:
-                net_slice_shadow.submit([batch], _diag)
-        except Exception:
-            pass
-    return result
+    """The sync probe."""
+    return _probe_network_sync_status_impl(base_url, tenant, api_key, timeout_sec=timeout_sec, requests_module=requests_module)
 
 
 def _probe_network_sync_status_impl(
@@ -4751,16 +4663,6 @@ DEFAULTS = {
     # same roots with the Rust scan into a scratch song index and LOGS differences as [SCAN-SHADOW]; the app's own scan is always the one used).
     # "rust" is accepted but NOT wired: it behaves as "python". Read from the settings snapshot each scan; needs the singws-scan-cli helper.
     "scan_engine": "shadow",                 # "shadow": app scan, Rust compared after; "rust": Rust scan is used, app scan if it fails; "python": no Rust (scan_shadow.py)
-    # Stage E step 1 shadow: once at launch, a separate process (singws-mac-probe, Rust) reads the frontmost app, Accessibility trust and whether it can hold a
-    # keep-awake assertion, and [PLATFORM-SHADOW] logs ONLY differences from what this app's Python sees. Python's answers are always the ones used. DEFAULT ON (operator, 2026-10-31); logs "skipped" once per launch if the probe is not bundled.
-    "platform_shadow": True,
-    # Stage E shadow: after a bug-report log package is built, a separate low-priority process (singws-logpack, Rust) rebuilds the same last-show log text
-    # from the same inputs and [LOGPACK-SHADOW] logs ONLY a difference (never log text). The Python package is always the one used; nothing is sent by this.
-    "logpack_shadow": True,
-    # Stage E shadow: at launch, right after the one-off settings migrations, a separate low-priority process (singws-settingsmig, Rust) runs the same migrations on the
-    # settings as they were before them, and [SETTINGS-MIGRATE-SHADOW] logs ONLY a difference (key NAMES, never values; only migration-related keys are sent). Python's settings are
-    # always the ones used and saved. DEFAULT ON; a missing helper is skipped silently.
-    "settings_migrate_shadow": True,
     # Stage E shadow, DEFAULT ON (operator, 2026-11-05; it was opt-in at first because it sits near live playback, AGENTS rule 9): at a native karaoke song's end the app notes the song position at
     # which it starts the background music, and a separate low-priority process (the Rust song-end model, singws-songend) is driven through an idealised run of the same song; [SONGEND-SHADOW]
     # logs ONLY a difference (more than 1.5 s or another reason; song lengths and numbers only, never names). The app's own decision is always the one acted on.
@@ -4771,11 +4673,6 @@ DEFAULTS = {
     "songend_drive_floors": True,            # on by default (2026-11-28; Python keeps the last word): Rust also answers the effective-duration floor and the verified audio end when it equals Python (songend_drive.py)
     "songend_drive_gates": True,             # on by default (2026-11-28; Python keeps the last word): Rust also answers the verified-end music gate, the lyric-cue readiness and the visual-end trust; a difference is logged and Python decides (songend_drive.py)
     "songend_drive_steps": True,             # on by default (2026-11-28; Python keeps the last word): Rust also answers the end-of-stream and stall detectors and the trailing-silence trim decisions (songend_drive.py)
-    # Stage E shadow: every ~30 s the host relay messages this app just sent (playback_tick, state, queue, chat) are rebuilt by a separate low-priority process
-    # (a Rust helper) from a snapshot of the same inputs, and [RELAY-MSG-SHADOW] logs ONLY a difference (never chat text, names or ids). The message the app built
-    # is always the one sent; the relay schema, retries and connection are untouched.
-    "relay_msg_shadow": True,
-    "net_slice_shadow": True,
     # Stage B shadow: around each server reconcile (at most one per ~30 s) a separate low-priority process (Rust singws-queue-state) is handed the queue as it was before and
     # the rows the server sent, and [QUEUE-STATE-SHADOW] logs ONLY a structural difference from the queue the app actually ended up with (no names or titles). Python's queue is
     # always the one used; reconciles the Rust model does not cover (waitlist, duets, KaraFun, async intake, lock) are not checked.
@@ -4785,9 +4682,6 @@ DEFAULTS = {
     "rust_testing_defaults_migrated": False,   # one-time: a saved analysis_engine "libmpv" moved to "rust", a keepalive over 8 s moved to 8 (2026-12-19)
     "drive_ready_gate": True,   # read a song's files on a worker before the start touches them, so a sleeping or hung drive cannot freeze the screen (2026-12-19)
     "queue_state_driver": "apply",   # off | dry_run | apply: with the shadow on, act on requests the host removed that the app's queue still holds (queue_state_shadow.py)
-    # Stage E shadow: after the update check decides whether an update is available, a separate low-priority process (a Rust helper) is given the same manifest/release,
-    # version and machine and [UPDATE-SHADOW] logs ONLY a different answer. The app's own decision is always the one used; the helper has no network or file code.
-    "update_shadow": True,
     # Stage A5 step 9 shadow: the whole start plan (pick, route, transport arguments, published artist and title) from one Rust call, compared with what play_next_file
     # actually did. LOGS disagreements only (START-SHADOW MISMATCH plan); the app's own start is never changed. Skipped when the library is missing or a call is slow.
     "plan_shadow_live": True,
@@ -23631,30 +23525,13 @@ class KaraokeApp(QWidget):
                 _diag(f"[KEEP-AWAKE] unavailable: {e}")
             except Exception:
                 pass
-        try:
-            import platform_shadow
-            platform_shadow.start(self.settings, getattr(self, "_mac_keep_awake", None), _diag)
-        except Exception:
-            pass
         # One line each so a quiet shadow can be told apart from one that is off or whose helper is missing (they log nothing when all agrees).
-        for _mod_name in ("logpack_shadow", "relay_msg_shadow", "scan_shadow", "net_slice_shadow", "queue_state_shadow", "update_shadow", "settings_migrate_shadow", "songend_shadow"):
+        for _mod_name in ("scan_shadow", "queue_state_shadow", "songend_shadow"):
             try:
                 # DEFAULTS are filled into self.settings later in __init__, so merge them here or a fresh profile would announce the wrong engine
                 __import__(_mod_name).announce({**DEFAULTS, **(self.settings if isinstance(self.settings, dict) else {})}, _diag)
             except Exception:
                 pass
-        try:
-            import update_shadow
-            global _UPDATE_SHADOW_ON
-            _UPDATE_SHADOW_ON = update_shadow.enabled(self.settings)
-        except Exception:
-            pass
-        try:
-            import net_slice_shadow
-            global _NET_SLICE_SHADOW_ON
-            _NET_SLICE_SHADOW_ON = net_slice_shadow.enabled(self.settings)
-        except Exception:
-            pass
         self._remote_request_tombstones = self._load_remote_request_tombstones()
         self._deferred_remote_adds = self._load_deferred_remote_adds()
         self._host_request_sync_ops = _load_json_file(
@@ -23794,10 +23671,6 @@ class KaraokeApp(QWidget):
         self._rotation_view_user_opened = False
 
         # Merge defaults (non-destructive) and persist if anything was missing
-        try:  # Stage E shadow: the settings as the migrations below find them (log-only; see settings_migrate_shadow.py)
-            _migrate_shadow_before = dict(self.settings)
-        except Exception:
-            _migrate_shadow_before = None
         changed = False
         for obsolete_key in ("performance_mode", "safe_mode", "mp4_max_height"):
             if obsolete_key in self.settings:
@@ -23980,13 +23853,6 @@ class KaraokeApp(QWidget):
             if retired_key in self.settings:
                 self.settings.pop(retired_key)
                 changed = True
-        try:  # Stage E shadow: the Rust migrations on the same input; log-only, Python's settings stay the ones used and saved
-            if _migrate_shadow_before is not None:
-                import settings_migrate_shadow
-                settings_migrate_shadow.start(self.settings, _diag, before=_migrate_shadow_before, after=self.settings, changed=changed,
-                                              compare_changed=not getattr(self, "_rust_defaults_just_migrated", False))
-        except Exception:
-            pass
         _fill_before = dict(self.settings) if _settings_shadow_for(self.settings) is not None else None
         for k, v in DEFAULTS.items():
             if k not in self.settings:
@@ -29995,15 +29861,6 @@ class KaraokeApp(QWidget):
         except Exception:
             return
         playback = state.get("playback", {}) if isinstance(state, dict) else {}
-        # Stage E shadow (log-only, see relay_msg_shadow.py): remembers what this publish sends, once per ~30 s; the message sent is never altered.
-        shadow_rec = None
-        try:
-            import relay_msg_shadow
-            shadow_rec = relay_msg_shadow.Recorder.start(self)
-            if shadow_rec is not None:
-                worker = shadow_rec.wrap(worker)  # forwards every send_json unchanged, then remembers the message
-        except Exception:
-            shadow_rec = None
         # Frequent lightweight tick for smooth position.
         worker.send_json({
             "type": "playback_tick",
@@ -30055,11 +29912,6 @@ class KaraokeApp(QWidget):
                     worker.send_json({"type": "chat", "user": full["user"], "chat": self._shell_chat_summary(), "updated_at": int(time.time())})
                 except Exception:
                     pass
-        if shadow_rec is not None:
-            try:
-                relay_msg_shadow.finish(shadow_rec, state, APP_VERSION, logging.info)
-            except Exception:
-                pass
 
     def fetch_remote_requests_once(self, reason: str = "relay"):
         """Fetch active remote requests from get_requests_v2.php in a background thread.
@@ -42997,20 +42849,8 @@ class KaraokeApp(QWidget):
             return None, self._friendly_location_detection_error(f"Auto-detect failed: {e}")
 
     def _session_location_payload(self, allow_auto_detect: bool = True):
-        """The session-location payload. With the Stage E net_slice_shadow on, the payload is also rebuilt by a Rust helper from the settings as they are
-        after this call, log-only (net_slice_shadow.py); the value returned is always the one computed here. An exception propagates exactly as before."""
-        t_before = int(time.time())
-        payload = self._session_location_payload_impl(allow_auto_detect)
-        if _NET_SLICE_SHADOW_ON:
-            try:
-                import net_slice_shadow
-                if net_slice_shadow._helper() is not None:
-                    batch = net_slice_shadow.location_batch(dict(self.settings), payload, t_before, int(time.time()))
-                    if batch:
-                        net_slice_shadow.submit([batch], _diag)
-            except Exception:
-                pass
-        return payload
+        """The session-location payload."""
+        return self._session_location_payload_impl(allow_auto_detect)
 
     def _session_location_payload_impl(self, allow_auto_detect: bool = True):
         base_url = _network_normalize_base_url(self.settings.get("base_url", ""))

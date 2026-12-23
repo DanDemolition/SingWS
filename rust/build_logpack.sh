@@ -1,6 +1,6 @@
 #!/bin/bash
-# Build the singws-logpack helper for both Mac architectures into native/singws_logpack/<arch>/ (macOS 12.3 minimum). The installer specs
-# bundle the matching one; without it the logpack_shadow setting is silently skipped.
+# Build the singws-logpack helper for both Mac architectures into native/singws_logpack/<arch>/ (macOS 12.3 minimum). 
+# Not bundled or called by the app at present; kept for the parity tools and a later takeover.
 #   ./rust/build_logpack.sh
 set -euo pipefail
 cd "$(dirname "$0")"

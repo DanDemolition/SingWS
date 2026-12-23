@@ -37,29 +37,11 @@ analyze_bin = project_root / "native" / "singws_analyze" / "arm64" / "singws-ana
 if analyze_bin.is_file() and "arm64" in subprocess.getoutput(f"/usr/bin/lipo -archs '{analyze_bin}'"):
     binaries.append((str(analyze_bin), "."))
 
-# Rust platform probe (rust/build_mac.sh). Optional: without it platform_shadow only logs "skipped".
-mac_probe = project_root / "native" / "singws_mac" / "arm64" / "singws-mac-probe"
-if mac_probe.is_file() and "arm64" in subprocess.getoutput(f"/usr/bin/lipo -archs '{mac_probe}'"):
-    binaries.append((str(mac_probe), "."))
-
-# Rust log-package helper (rust/build_logpack.sh). Optional: without it logpack_shadow is silently skipped.
-logpack_bin = project_root / "native" / "singws_logpack" / "arm64" / "singws-logpack"
-if logpack_bin.is_file() and "arm64" in subprocess.getoutput(f"/usr/bin/lipo -archs '{logpack_bin}'"):
-    binaries.append((str(logpack_bin), "."))
-
 # Rust library-scan helper (rust/build_scan.sh). Optional: without it the scan shadow reports "helper not found" after a full scan.
 scan_bin = project_root / "native" / "singws_scan" / "arm64" / "singws-scan-cli"
 if scan_bin.is_file() and "arm64" in subprocess.getoutput(f"/usr/bin/lipo -archs '{scan_bin}'"):
     binaries.append((str(scan_bin), "."))
 
-# Rust host relay message builders (rust/build_relaymsg.sh). Optional: without it relay_msg_shadow is silently skipped.
-relaymsg_bin = project_root / "native" / "singws_relaymsg" / "arm64" / "singws-relaymsg"
-if relaymsg_bin.is_file() and "arm64" in subprocess.getoutput(f"/usr/bin/lipo -archs '{relaymsg_bin}'"):
-    binaries.append((str(relaymsg_bin), "."))
-# Rust startup settings migrations (rust/build_settingsmig.sh). Optional: without it settings_migrate_shadow is silently skipped.
-settingsmig_bin = project_root / "native" / "singws_settingsmig" / "arm64" / "singws-settingsmig"
-if settingsmig_bin.is_file() and "arm64" in subprocess.getoutput(f"/usr/bin/lipo -archs '{settingsmig_bin}'"):
-    binaries.append((str(settingsmig_bin), "."))
 # Rust song-end hand-off model (rust/build_songend.sh). Optional: without it the opt-in songend_shadow is silently skipped.
 songend_bin = project_root / "native" / "singws_songend" / "arm64" / "singws-songend"
 if songend_bin.is_file() and "arm64" in subprocess.getoutput(f"/usr/bin/lipo -archs '{songend_bin}'"):
@@ -78,20 +60,10 @@ if karafun_display_bin.is_file() and "arm64" in subprocess.getoutput(f"/usr/bin/
         binaries.append((str(karafun_display_dir / _kf_lib), "."))
     extra_datas.append((str(karafun_display_dir / "vk_swiftshader_icd.json"), "."))
 
-# Rust update rules (rust/build_update.sh). Optional: without it update_shadow is silently skipped.
-update_bin = project_root / "native" / "singws_update" / "arm64" / "singws-update"
-if update_bin.is_file() and "arm64" in subprocess.getoutput(f"/usr/bin/lipo -archs '{update_bin}'"):
-    binaries.append((str(update_bin), "."))
-
 # Rust queue-state machine (rust/build_queue_state.sh). Optional: without it queue_state_shadow is silently skipped.
 queue_state_bin = project_root / "native" / "singws_queue_state" / "arm64" / "singws-queue-state"
 if queue_state_bin.is_file() and "arm64" in subprocess.getoutput(f"/usr/bin/lipo -archs '{queue_state_bin}'"):
     binaries.append((str(queue_state_bin), "."))
-
-# Rust network slices (rust/build_netslice.sh). Optional: without it net_slice_shadow is silently skipped.
-netslice_bin = project_root / "native" / "singws_netslice" / "arm64" / "singws-netslice"
-if netslice_bin.is_file() and "arm64" in subprocess.getoutput(f"/usr/bin/lipo -archs '{netslice_bin}'"):
-    binaries.append((str(netslice_bin), "."))
 
 for helper in (
     "media_helpers.py",
@@ -113,10 +85,6 @@ for helper in (
     "queue_shadow.py",
     "plan_shadow.py",
     "scan_shadow.py",
-    "platform_shadow.py",
-    "logpack_shadow.py",
-    "relay_msg_shadow.py",
-    "settings_migrate_shadow.py",
     "songend_shadow.py",
     "songend_drive.py",
     "rust_takeover.py",
@@ -129,9 +97,7 @@ for helper in (
     "phrase_shadow.py",
     "karafun_credentials.py",
     "karafun_top100.py",
-    "net_slice_shadow.py",
     "queue_state_shadow.py",
-    "update_shadow.py",
     "start_shadow.py",
     "settings_shadow.py",
     "store_shadow.py",
@@ -251,10 +217,6 @@ a = Analysis(
         'queue_shadow',
         'plan_shadow',
         'scan_shadow',
-        'platform_shadow',
-        'logpack_shadow',
-        'relay_msg_shadow',
-        'settings_migrate_shadow',
         'songend_shadow',
         'songend_drive', 'rust_takeover',
         'karafun_web',
@@ -266,9 +228,7 @@ a = Analysis(
         'phrase_shadow',
         'karafun_credentials',
         'karafun_top100',
-        'net_slice_shadow',
         'queue_state_shadow',
-        'update_shadow',
         'start_shadow',
         'settings_shadow',
         'store_shadow',

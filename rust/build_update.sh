@@ -1,6 +1,6 @@
 #!/bin/bash
-# Build the singws-update helper (the update rules, Stage E) for both Mac architectures into native/singws_update/<arch>/ (macOS 12.3 minimum). The installer specs
-# bundle the matching one; without it the update_shadow setting is silently skipped.
+# Build the singws-update helper (the update rules, Stage E) for both Mac architectures into native/singws_update/<arch>/ (macOS 12.3 minimum). 
+# Not bundled or called by the app at present; kept for the parity tools and a later takeover.
 #   ./rust/build_update.sh
 set -euo pipefail
 cd "$(dirname "$0")"

@@ -23,14 +23,14 @@ import sys
 import time
 from pathlib import Path
 
-HELPERS = ["singws-karafun-svc", "singws-karafun-display", "singws-queue-state", "singws-songend", "singws-settingsmig", "singws-update", "singws-mac-probe", "singws-netslice",
-           "singws-relaymsg", "singws-logpack", "singws-scan-cli", "singws-analyze"]
+HELPERS = ["singws-karafun-svc", "singws-karafun-display", "singws-queue-state", "singws-songend", 
+           "singws-scan-cli", "singws-analyze"]
 LIBS = ["libsingws_dsp_ffi.dylib", "libsingws_bgm_ffi.dylib", "libsingws_mpv_bridge.dylib", "libsingws_video.dylib", "libEGL.dylib", "libGLESv2.dylib", "libvk_swiftshader.dylib"]
 
 # settings that must be ON in a profile that has run the current version (the one-time migrations turn them on; a later "off" is the operator's own choice: WARN, not FAIL)
 EXPECTED_ON = ["transport_shadow", "transport_drive", "transport_drive_media_end", "transport_drive_watchdog", "queue_shadow", "plan_shadow", "plan_shadow_live", "start_shadow", "start_drive",
-               "settings_shadow", "store_shadow", "wire_shadow", "platform_shadow", "logpack_shadow", "settings_migrate_shadow", "songend_shadow", "songend_drive_prestart",
-               "songend_drive_floors", "songend_drive_gates", "songend_drive_steps", "relay_msg_shadow", "net_slice_shadow", "queue_state_shadow", "update_shadow", "phrase_shadow",
+               "settings_shadow", "store_shadow", "wire_shadow", "songend_shadow", "songend_drive_prestart",
+               "songend_drive_floors", "songend_drive_gates", "songend_drive_steps", "queue_state_shadow", "phrase_shadow",
                "publish_live_state", "mac_shim_keep_awake", "karafun_prewarm", "queue_drive", "plan_drive", "store_drive", "wire_drive", "queue_state_shadow_waitlist",
                "keep_library_drives_awake", "prewarm_next_song_file", "drive_ready_gate", "waitlist_snapshot", "status_snapshot"]
 
@@ -44,7 +44,6 @@ LAUNCH_LINES = [
     (r"\[KARAFUN-WEB\] engine=rust", "the Rust driver runs the KaraFun player"),
     (r"\[QUEUE-STATE-SHADOW\] enabled available=1", "the queue-state shadow found its Rust helper"),
     (r"\[SONGEND-SHADOW\] enabled available=1", "the song-end shadow found its Rust helper"),
-    (r"\[PLATFORM-SHADOW\] enabled available=1", "the platform shadow found its Rust helper"),
     (r"\[SETTINGS-SHADOW\] enabled available=1", "the settings shadow found its Rust helper"),
 ]
 

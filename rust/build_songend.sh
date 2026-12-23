@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build the singws-songend helper (song-end hand-off model) for both Mac architectures into native/singws_songend/<arch>/ (macOS 12.3 minimum). The installer specs
-# bundle the matching one; without it the settings_migrate_shadow setting is silently skipped.
+# bundle the matching one; without it the songend_shadow setting is silently skipped.
 #   ./rust/build_songend.sh
 set -euo pipefail
 cd "$(dirname "$0")"

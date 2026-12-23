@@ -5,14 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 # A forgotten rust/build_dsp.sh ships a stale Rust library (1.0.2.4 did); refuse to build one.
 python3 tools/check_native_libs_fresh.py --arch x86_64 --require || { echo "!! the Rust DSP library is stale or missing: run ./rust/build_dsp.sh first"; exit 1; }
-# The log-package shadow helper (optional, bundled when present): rebuilt every time so it never ships stale. A failure only skips the shadow.
-./rust/build_logpack.sh || echo "!! could not build the singws-logpack helper; logpack_shadow will be skipped in this build"
-./rust/build_mac.sh || echo "!! could not build the singws-mac-probe helper; platform_shadow will be skipped in this build"
-./rust/build_update.sh || echo "!! could not build the singws-update helper; update_shadow will be skipped in this build"
 ./rust/build_queue_state.sh || echo "!! could not build the singws-queue-state helper; queue_state_shadow will be skipped in this build"
-./rust/build_netslice.sh || echo "!! could not build the singws-netslice helper; net_slice_shadow will be skipped in this build"
-./rust/build_relaymsg.sh || echo "!! could not build the singws-relaymsg helper; relay_msg_shadow will be skipped in this build"
-./rust/build_settingsmig.sh || echo "!! could not build the singws-settingsmig helper; settings_migrate_shadow will be skipped in this build"
 ./rust/build_songend.sh || echo "!! could not build the singws-songend helper; the opt-in songend_shadow will be skipped in this build"
 # The Rust KaraFun program is the DEFAULT KaraFun engine since 1.0.4.0: a build without it would silently play KaraFun through the Python host, so it stops the build.
 ./rust/build_karafun_svc.sh || { echo "!! could not build the singws-karafun-svc program (the default KaraFun engine); refusing to build an installer without it"; exit 1; }

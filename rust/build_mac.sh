@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the singws-mac-probe helper for both Mac architectures into native/singws_mac/<arch>/ (macOS 12.3 minimum) and sign it with the local
 # certificate under a FIXED identifier, so a privacy grant given to it is tied to the certificate and not to one build's code hash.
-# The installer specs bundle the matching one; without it the platform_shadow setting only logs "skipped".
+# Not bundled or called by the app at present; kept for the parity tools and a later takeover.
 #   ./rust/build_mac.sh
 set -euo pipefail
 cd "$(dirname "$0")"
