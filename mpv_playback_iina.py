@@ -668,14 +668,6 @@ class MpvPlaybackPlugin:
         self.api.lib.singws_bridge_set_rotation_host(self._handle, host_id, int(bool(enabled)))
         return True
 
-    def setRotationSpotlightHost(self, widget=None, enabled=True) -> bool:
-        """An aspect-fit live preview sharing the existing native frame/clock."""
-        if not self._handle or not getattr(self.api, "has_rotation_spotlight", False):
-            return False
-        host_id = int(widget.winId()) if widget is not None else 0
-        self.api.lib.singws_bridge_set_rotation_spotlight(self._handle, host_id, int(bool(enabled)))
-        return True
-
     def grabFrame(self):
         """Current picture as a QImage, or None.
 

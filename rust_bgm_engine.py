@@ -654,11 +654,6 @@ class RustBackgroundEngine:
         self._sync()
         return frames
 
-    def pad_clear(self, slot: int) -> None:
-        if self._ok():
-            self._lib.singws_bgm_pad_stop(self._h, int(slot))
-            self._lib.singws_bgm_pad_set_clip(self._h, int(slot), None)
-
     def pad_play(self, slot: int, start_seconds: float = 0.0) -> bool:
         """Start another instance of the slot's clip (hits layer)."""
         if not self._ok():

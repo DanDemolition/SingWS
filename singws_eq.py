@@ -148,12 +148,6 @@ class GraphicEQ:
             self._sos = self._build_sos()
             self._is_flat_cached = self._compute_is_flat()
 
-    def apply_preset(self, name: str):
-        preset = PRESETS.get(name)
-        if preset is None:
-            return
-        self.set_all_gains_db(preset)
-
     def is_flat(self) -> bool:
         return self._is_flat_cached
 

@@ -374,11 +374,6 @@ class LibmpvBackgroundEngine:
             self._eq = eq
             self._eq_configured = False
 
-    # Native DX8 compressor compatibility shim: the FFmpeg engine has no DX8
-    # FX; the full master chain (set_master_processor) covers compression.
-    def set_master_compressor(self, params: dict | None) -> None:
-        return None
-
     def set_master_processor(self, processor) -> None:
         with self._lock:
             if processor is self._master_proc:

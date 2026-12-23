@@ -135,11 +135,6 @@ class BackgroundTrackCrossfadeTests(unittest.TestCase):
     def test_default_track_crossfade_is_five_seconds(self):
         self.assertEqual(self.singws.BGM_TRACK_CROSSFADE_MS, 5000)
 
-    def test_equal_power_midpoint_keeps_constant_power(self):
-        outgoing, incoming = self.singws.BackgroundMusicPlayer._crossfade_mix_gains(0.5)
-        self.assertAlmostEqual((outgoing * outgoing) + (incoming * incoming), 1.0, places=6)
-        self.assertAlmostEqual(outgoing, incoming, places=6)
-
     def test_next_track_crossfades_without_changing_index_early(self):
         player = self.make_player()
         player.next_track()

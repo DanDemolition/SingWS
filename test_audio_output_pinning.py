@@ -81,29 +81,6 @@ class AudioOutputPinningTests(unittest.TestCase):
         self.assertEqual(app.settings["audio_output_id"], "dev_stale")
         self.assertEqual(app.settings["audio_output_name"], "USB Interface")
 
-    def test_missing_pin_is_not_persistently_reset_by_legacy_sink_fallback(self):
-        app = self._app(
-            {"audio_output_id": "dev_stale", "audio_output_name": "USB Interface"},
-            self._cache(),
-        )
-        app._audio_device_missing_notice_shown = False
-        app._update_audio_output_button = lambda: None
-
-        class _Factory:
-            @staticmethod
-            def make(factory, name):
-                return factory, name
-
-        old_gst = self.singws.Gst
-        self.singws.Gst = types.SimpleNamespace(ElementFactory=_Factory)
-        try:
-            sink = app._create_audio_sink_for_selected_output("test_sink")
-        finally:
-            self.singws.Gst = old_gst
-        self.assertEqual(sink, ("autoaudiosink", "test_sink"))
-        self.assertEqual(app.settings["audio_output_id"], "dev_stale")
-        self.assertEqual(app.settings["audio_output_name"], "USB Interface")
-
     def test_set_audio_output_persists_display_name(self):
         app = self._app({"audio_output_id": "default"}, self._cache())
         app._update_audio_output_button = lambda: None

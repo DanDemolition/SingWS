@@ -204,20 +204,6 @@ def header_bar_css(object_name: str) -> str:
     """
 
 
-def workspace_shell_css(object_name: str, *, accent: bool = False) -> str:
-    border = ELEVATION["border_accent"] if accent else "rgba(115,144,180,0.22)"
-    return f"""
-        QFrame#{object_name} {{
-            background: qlineargradient(x1:0,y1:0,x2:0,y2:1,
-                stop:0 rgba(9,20,34,0.98),
-                stop:0.50 rgba(5,13,23,0.99),
-                stop:1 rgba(2,7,14,0.99));
-            border: 1px solid {border};
-            border-radius: {radius('md')}px;
-        }}
-    """
-
-
 def nav_switch_css(object_name: str) -> str:
     return f"""
         QFrame#{object_name} {{
@@ -421,30 +407,6 @@ def chip_pill_css() -> str:
             font-weight: 700;
         }}
     """
-
-
-def action_button_css(*, danger: bool = False) -> str:
-    css = button_css(padding="8px 12px", radius_px=radius("md"), variant="subtle")
-    if danger:
-        css += f"""
-            QPushButton {{
-                color: {color('danger')};
-                border-color: rgba(255,95,122,0.35);
-            }}
-            QPushButton:hover {{
-                background: rgba(255,95,122,0.14);
-                border-color: rgba(255,95,122,0.50);
-            }}
-        """
-    else:
-        css += f"""
-            QPushButton {{
-                color: {color('text_muted')};
-                font-size: 13px;
-                font-weight: 720;
-            }}
-        """
-    return css
 
 
 def button_css(*, padding: str = "6px 12px", radius_px: int = 8, variant: str = "default") -> str:

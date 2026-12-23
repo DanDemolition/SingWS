@@ -84,10 +84,6 @@ class RustKaraokeVoice:
             self._lib.singws_bgm_karaoke_set_tempo(self._h, self._tempo)
 
     @property
-    def key_semitones(self) -> float:
-        return self._key
-
-    @property
     def tempo_percent(self) -> float:
         return self._tempo
 
@@ -187,9 +183,6 @@ class RustKaraokeVoice:
         """Loaded and its source can deliver audio now (not still opening, not in the middle of a seek)."""
         f = self._flags()
         return bool(f & KFLAG_LOADED) and not (f & KFLAG_PENDING)
-
-    def pending_frames(self) -> int:
-        return int(self._lib.singws_bgm_karaoke_pending_frames(self._h)) if self._ok() else 0
 
     # ---- the karaoke chain's own EQ and master settings ----
     def set_eq(self, eq) -> None:

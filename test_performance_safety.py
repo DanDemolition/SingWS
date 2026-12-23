@@ -148,24 +148,16 @@ class PerformanceSafetyTests(unittest.TestCase):
         self.assertIn(".update()", source)
 
     def test_python_video_surfaces_do_not_create_native_child_windows(self):
-        preview_start = MAIN_SOURCE.index("class PreviewVideoAreaWidget")
-        preview_end = MAIN_SOURCE.index("class PreviewWindow", preview_start)
-        preview_source = MAIN_SOURCE[preview_start:preview_end]
         ticker_start = MAIN_SOURCE.index("class Ticker(QFrame)")
         ticker_end = MAIN_SOURCE.index("class DetachedPainterTicker", ticker_start)
         ticker_source = MAIN_SOURCE[ticker_start:ticker_end]
-        self.assertNotIn("WA_NativeWindow", preview_source)
-        self.assertNotIn("WA_DontCreateNativeAncestors", preview_source)
         self.assertNotIn("WA_NativeWindow", ticker_source)
         self.assertNotIn("WA_DontCreateNativeAncestors", ticker_source)
 
     def test_removed_gstreamer_detach_does_not_create_parking_window(self):
         detach = function_source("_detach_video_sinks_now")
-        parking = function_source("_get_sink_parking_winid")
         recover = function_source("_recover_idle_output")
         self.assertNotIn("set_window_handle", detach)
-        self.assertNotIn("QWidget", parking)
-        self.assertNotIn("winId", parking)
         self.assertNotIn("_get_sink_parking_winid", recover)
 
     def test_bgm_pulse_styles_are_cached(self):
@@ -554,14 +546,6 @@ class PerformanceSafetyTests(unittest.TestCase):
         self.assertIn("threading.Thread", worker)
         self.assertIn("singws-save-deferred-remote", worker)
 
-    def test_scan_folder_starts_background_worker_before_inline_fallback(self):
-        marker = '    def _legacy_scan_folder(self):\n        """Scan chooser: Quick Update (incremental) or Full Scan."""'
-        self.assertIn(marker, MAIN_SOURCE)
-        source = MAIN_SOURCE[MAIN_SOURCE.index(marker):]
-        source = source[:source.index("\n    def _fmt_mmss")]
-        self.assertIn("_start_library_scan_worker", source)
-        self.assertLess(source.index("_start_library_scan_worker"), source.index("Instant filename scan"))
-
     def test_live_state_polish_has_intel_playback_backoff(self):
         source = function_source("_live_state_interval_ms")
         self.assertIn("x86_64", source)
@@ -760,7 +744,7 @@ class PerformanceSafetyTests(unittest.TestCase):
     def test_host_preview_show_and_resize_refresh_retained_mpv_views(self):
         source = MAIN_SOURCE
         start = source.index("class PreviewWindow(QWidget):")
-        preview = source[start:source.index("class PerformanceWaveformWidget", start)]
+        preview = source[start:source.index("class ZipCache", start)]
         self.assertIn("self._mpv_surface_refresh_timer.setSingleShot(True)", preview)
         self.assertIn("self._mpv_surface_refresh_timer.start(180)", preview)
         self.assertIn('refresh("host_preview_show_or_resize")', preview)
@@ -1071,9 +1055,6 @@ class PerformanceSafetyTests(unittest.TestCase):
         )
 
     def test_daw_preview_frame_callbacks_honor_viewer_and_server_backoff(self):
-        frame_sender = function_source("_maybe_send_daw_snapshot_from_frame")
-        self.assertIn("_daw_snapshot_viewer_recent()", frame_sender)
-        self.assertIn("_daw_preview_server_backoff_active", frame_sender)
         uploader = function_source("_post_daw_singer_screen_snapshot")
         self.assertIn("_daw_preview_server_backoff_active", uploader)
 
@@ -1236,13 +1217,9 @@ class PerformanceSafetyTests(unittest.TestCase):
         self.assertEqual(transparent.pixelColor(300, 300).alpha(), 0)     # bg see-through
         self.assertEqual(transparent.pixelColor(0, 5).alpha(), 255)       # text opaque
 
-    def test_audio_chain_logs_cover_bgm_and_karaoke(self):
+    def test_audio_chain_logs_cover_bgm(self):
         bg_chain = function_source("_bg_dsp_chain_label")
         self.assertIn("master_audio", bg_chain)
-        karaoke_log = function_source("_log_karaoke_audio_chain")
-        self.assertIn("[KARAOKE-AUDIO]", karaoke_log)
-        self.assertIn("normalize", karaoke_log)
-        self.assertIn("master_audio", karaoke_log)
 
     def test_main_thread_stall_watchdog_is_diagnostic_gated(self):
         self.assertIn("def _install_main_thread_watchdog", MAIN_SOURCE)
@@ -1271,7 +1248,7 @@ class PerformanceSafetyTests(unittest.TestCase):
 
     def test_show_screen_does_not_paint_idle_background_during_active_karaoke(self):
         start = MAIN_SOURCE.index("class VideoAreaWidget")
-        end = MAIN_SOURCE.index("class MusicDatabaseWidget", start)
+        end = MAIN_SOURCE.index("class _VinylRenderer", start)
         video_area = MAIN_SOURCE[start:end]
         self.assertIn("def _is_live_karaoke_active", video_area)
         self.assertIn('getattr(owner, "karaoke_playing", False)', video_area)
@@ -1307,7 +1284,7 @@ class PerformanceSafetyTests(unittest.TestCase):
 
     def test_fallback_transition_timeout_is_owned_by_video_area(self):
         start = MAIN_SOURCE.index("class VideoAreaWidget")
-        end = MAIN_SOURCE.index("class MusicDatabaseWidget", start)
+        end = MAIN_SOURCE.index("class _VinylRenderer", start)
         video_area = MAIN_SOURCE[start:end]
         self.assertIn("self._fallback_transition_timer = QTimer(self)", video_area)
         self.assertIn(
