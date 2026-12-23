@@ -23,15 +23,14 @@ import sys
 import time
 from pathlib import Path
 
-HELPERS = ["singws-karafun-svc", "singws-karafun-display", "singws-queue-state", "singws-songend", 
+HELPERS = ["singws-karafun-svc", "singws-karafun-display", "singws-queue-state", "singws-songend",
            "singws-scan-cli", "singws-analyze"]
 LIBS = ["libsingws_dsp_ffi.dylib", "libsingws_bgm_ffi.dylib", "libsingws_mpv_bridge.dylib", "libsingws_video.dylib", "libEGL.dylib", "libGLESv2.dylib", "libvk_swiftshader.dylib"]
 
 # settings that must be ON in a profile that has run the current version (the one-time migrations turn them on; a later "off" is the operator's own choice: WARN, not FAIL)
 EXPECTED_ON = ["transport_shadow", "transport_drive", "transport_drive_media_end", "transport_drive_watchdog", "queue_shadow", "plan_shadow", "plan_shadow_live", "start_shadow", "start_drive",
                "settings_shadow", "store_shadow", "wire_shadow", "songend_shadow", "songend_drive_prestart",
-               "songend_drive_floors", "songend_drive_gates", "songend_drive_steps", "queue_state_shadow", "phrase_shadow",
-               "publish_live_state", "mac_shim_keep_awake", "karafun_prewarm", "queue_drive", "plan_drive", "store_drive", "wire_drive", "queue_state_shadow_waitlist",
+               "songend_drive_floors", "songend_drive_gates", "songend_drive_steps", "queue_state_shadow",               "publish_live_state", "mac_shim_keep_awake", "karafun_prewarm", "queue_drive", "plan_drive", "store_drive", "wire_drive", "queue_state_shadow_waitlist",
                "keep_library_drives_awake", "prewarm_next_song_file", "drive_ready_gate", "waitlist_snapshot", "status_snapshot"]
 
 # lines the newest launch should have written (pattern, what it proves)

@@ -4637,10 +4637,6 @@ DEFAULTS = {
     # with the Rust queue rules and LOG disagreements only; the app's own answer is always used. Default off until its
     # two-architecture package gate passes. Read lazily; safe to flip in Settings JSON.
     "queue_shadow": True,
-    # Waveform-editor shadow (2026-11-15): the Rust analysis (singws-phrase) runs on the same samples as phrase_detect.py and the answers are compared and LOGGED
-    # ([PHRASE-SHADOW]); the editor always uses Python's. Default on (log only), read once at launch. NOT in _RUST_EVIDENCE_FLAGS (the Rust settings migration mirrors that list).
-    "phrase_engine": "rust",                 # beat, suggested start, sections and waveform in the editor come from Rust; "python" = the old analysis (phrase_shadow then compares)
-    "phrase_shadow": True,
     # KaraFun web player twin (2026-11-15): the Rust port of the player's sign-in service and song lifecycle hears the same events as karafun_web.py / karafun_web_host.py
     # and its answers are compared and LOGGED ([KFWEB-SHADOW]); Python always acts. "shadow" (default) compares, "python" switches it off, "rust" is reserved for the day Rust
     # drives the player (the default since 2026-11-17: the Python host is the fallback when the Rust program is not bundled or cannot start; it also hears the same events as "shadow").
@@ -15607,16 +15603,8 @@ class _BpmDetectWorker(QObject):
         bpm = 0.0
         try:
             pcm = phrase_detect.decode_pcm_mono(self.audio_path, sr=16000)
-            _t0 = time.monotonic()
-            import phrase_shadow
-            _by_rust, res = phrase_shadow.rust_tempo(pcm, 16000)
-            if not _by_rust:
-                res = phrase_detect.estimate_tempo_and_beat(pcm, 16000)
-            try:
-                if not _by_rust:
-                    phrase_shadow.compare_tempo(pcm, 16000, res, (time.monotonic() - _t0) * 1000.0)
-            except Exception:
-                pass
+            import rust_phrase
+            res = rust_phrase.tempo(pcm, 16000)
             if res and res.get("bpm"):
                 bpm = float(res["bpm"])
                 if self.cache_path:
@@ -16114,34 +16102,12 @@ class WaveformDecodeWorker(QObject):
             import phrase_detect
             sr = 16000  # enough spectral resolution for chroma/timbre/tempo
             pcm = phrase_detect.decode_pcm_mono(self.audio_path, sr=sr)
-            import phrase_shadow
-            by_rust = phrase_shadow.rust_waveform(pcm, sr, self.n_cols, self.bpm)
-            if by_rust is not None:
-                peaks, bpm_out, suggested, sections = by_rust
+            import rust_phrase
+            found = rust_phrase.waveform(pcm, sr, self.n_cols, self.bpm)
+            if found is not None:
+                peaks, bpm_out, suggested, sections = found
             else:
-                _t0 = time.monotonic()
-                peaks = phrase_detect.peaks(pcm, self.n_cols)
-                bpm = self.bpm
-                if not bpm or float(bpm) <= 0:
-                    try:
-                        bpm = phrase_detect.estimate_bpm(pcm, sr)
-                    except Exception as e:
-                        _diag(f"[PHRASE-WAVEFORM] bpm estimate failed: {e}")
-                        bpm = None
-                if bpm and float(bpm) > 0:
-                    bpm_out = float(bpm)
-                s = phrase_detect.suggest_start(pcm, sr, bpm=(bpm_out or None))
-                if s is not None:
-                    suggested = float(s)
-                try:
-                    sections = phrase_detect.detect_sections(pcm, sr, bpm=(bpm_out or None))
-                except Exception as e:
-                    _diag(f"[PHRASE-WAVEFORM] section detection failed: {e}")
-                    sections = []
-                try:
-                        phrase_shadow.compare_waveform(pcm, sr, self.n_cols, self.bpm, peaks, bpm_out, suggested, sections, (time.monotonic() - _t0) * 1000.0)
-                except Exception:
-                    pass
+                peaks = phrase_detect.peaks(pcm, self.n_cols)   # still draw the waveform; no beat or section analysis
         except Exception as e:
             try:
                 _diag(f"[PHRASE-WAVEFORM] decode failed: {e}")
@@ -23686,9 +23652,8 @@ class KaraokeApp(QWidget):
             changed = True
             _diag("[TRANSPORT-SHADOW] migrated saved profile to log-only observation")
         try:
-            import phrase_shadow
-            phrase_shadow.configure(bool(self.settings.get("phrase_shadow", True)), _diag)
-            phrase_shadow.set_engine(self.settings.get("phrase_engine", "rust"))
+            import rust_phrase
+            rust_phrase.configure(_diag)
         except Exception:
             pass
         if _migrate_rust_evidence_defaults(self.settings) or getattr(self, "_rust_defaults_just_migrated", False):
