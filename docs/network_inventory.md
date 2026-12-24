@@ -1,4 +1,4 @@
-## HTTP calls: 57 (17 GET, 40 POST) to 31 API endpoints
+## HTTP calls: 55 (16 GET, 39 POST) to 29 API endpoints
 
 ## By endpoint
 - `(non-API url)`  GET  sites=8  body=-  kwargs=allow_redirects,headers,params,stream
@@ -24,8 +24,6 @@
     0.2.18.1.py _cleanup_terminal_removed_requests.worker  timeout=5
     0.2.18.1.py _delete_remote_request.send  timeout=5
     0.2.18.1.py _clear_remote_queue_async.send  timeout=5
-- `get_phrase_markers.php`  GET  sites=1  body=-  kwargs=headers,params
-    0.2.18.1.py _pull_phrase_markers.fetch  timeout=8
 - `get_requests.php`  GET  sites=1  body=-  kwargs=headers,params
     0.2.18.1.py run  timeout=8
 - `get_requests_v2.php`  GET/POST  sites=2  body=json  kwargs=headers,json,params
@@ -69,8 +67,6 @@
     0.2.18.1.py _net_set_accepting  timeout=10
 - `set_host_controls.php`  POST  sites=1  body=data  kwargs=data,headers
     0.2.18.1.py _net_set_host_controls  timeout=5
-- `set_phrase_markers.php`  POST  sites=1  body=data  kwargs=data,headers
-    0.2.18.1.py _sync_push_phrase_markers.send  timeout=8
 - `set_remote_request_modifiers.php`  POST  sites=1  body=data  kwargs=data,headers
     0.2.18.1.py _push_remote_request_modifiers.send  timeout=5
 - `set_remote_request_order.php`  POST  sites=1  body=data  kwargs=data,headers

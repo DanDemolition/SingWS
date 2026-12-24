@@ -1,7 +1,4 @@
-"""Audio reading for the app: decode to PCM, the lead and trailing silence scans, and the plain waveform envelope.
-
-Beat, suggested start and section analysis are done in Rust (rust_phrase.py). peaks() stays so the editor can still draw a waveform when Rust cannot answer.
-"""
+"""Audio reading for the app: decode to PCM and the lead and trailing silence scans."""
 
 from __future__ import annotations
 
@@ -10,10 +7,6 @@ import wave
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
-
-
-# Stored with each cached tempo; a different number means the song is analysed again.
-ANALYSIS_VERSION = 3
 
 
 def _decode_pcm(path: str, *, sr: int, channels: int, start_seconds=None,
@@ -31,12 +24,6 @@ def _decode_pcm(path: str, *, sr: int, channels: int, start_seconds=None,
             os.unlink(rendered)
         except OSError:
             pass
-
-
-def decode_pcm_mono(path: str, sr: int = 8000, max_seconds: float = 720.0) -> np.ndarray:
-    """Decode to mono float32 PCM through the bundled offline libmpv core."""
-    return _decode_pcm(path, sr=int(sr), channels=1,
-                       duration_seconds=float(max_seconds), timeout=60)
 
 
 def detect_lead_silence(
@@ -250,24 +237,3 @@ def audible_through_end(
         return bool(level_db > float(threshold_db))
     except Exception:
         return False
-
-
-def peaks(pcm: np.ndarray, n_cols: int) -> np.ndarray:
-    """min/max envelope per output column for the waveform.
-    Returns an (n_cols, 2) array of (min, max) in [-1, 1]."""
-    n_cols = max(1, int(n_cols))
-    pcm = np.asarray(pcm, dtype=np.float32)
-    out = np.zeros((n_cols, 2), dtype=np.float32)
-    if pcm.size == 0:
-        return out
-    # Trim to a whole number of columns so reshape is exact, then min/max per bin.
-    bin_size = max(1, pcm.size // n_cols)
-    usable = bin_size * n_cols
-    if usable <= 0:
-        out[:, 0] = pcm.min()
-        out[:, 1] = pcm.max()
-        return out
-    block = pcm[:usable].reshape(n_cols, bin_size)
-    out[:, 0] = block.min(axis=1)
-    out[:, 1] = block.max(axis=1)
-    return out

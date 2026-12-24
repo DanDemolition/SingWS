@@ -221,7 +221,7 @@ class PerformanceSafetyTests(unittest.TestCase):
         analyze = function_source("analyze_library")
         start = function_source("_start_analyze_library_items")
         worker_start = MAIN_SOURCE.index("class AnalyzeLibraryPreparationWorker")
-        worker_end = MAIN_SOURCE.index("class WaveformDecodeWorker", worker_start)
+        worker_end = MAIN_SOURCE.index("\nclass ", worker_start + 1)
         worker = MAIN_SOURCE[worker_start:worker_end]
         self.assertIn("AnalyzeLibraryPreparationWorker", analyze)
         self.assertIn("prep_thread.start()", analyze)

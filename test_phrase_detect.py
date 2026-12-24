@@ -6,29 +6,13 @@ import numpy as np
 import phrase_detect as pd
 
 
-class PeaksTests(unittest.TestCase):
-    def test_peaks_shape_and_range(self):
-        pcm = np.linspace(-1.0, 1.0, 8000, dtype=np.float32)
-        p = pd.peaks(pcm, 100)
-        self.assertEqual(p.shape, (100, 2))
-        # min column <= max column everywhere
-        self.assertTrue(np.all(p[:, 0] <= p[:, 1]))
-        # overall extremes preserved
-        self.assertAlmostEqual(float(p[:, 0].min()), -1.0, places=2)
-        self.assertAlmostEqual(float(p[:, 1].max()), 1.0, places=2)
-
-    def test_peaks_empty(self):
-        p = pd.peaks(np.zeros(0, dtype=np.float32), 50)
-        self.assertEqual(p.shape, (50, 2))
-
-
 class AppUsesOnlyWhatExists(unittest.TestCase):
     def test_every_phrase_detect_name_the_app_reads_is_defined(self):
         import re
         from pathlib import Path
         app = (Path(__file__).parent / "0.2.18.1.py").read_text(encoding="utf-8")
         names = set(re.findall(r"\bphrase_detect\.([A-Za-z_]\w*)", app)) - {"py"}
-        self.assertIn("ANALYSIS_VERSION", names)
+        self.assertIn("detect_trailing_silence", names)
         self.assertEqual(sorted(n for n in names if not hasattr(pd, n)), [])
 
 
