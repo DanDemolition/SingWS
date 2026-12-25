@@ -812,7 +812,6 @@ class PerformanceSafetyTests(unittest.TestCase):
             "ui_queue_refresh_rotation_view",
             "ui_preview_snapshot_capture",
             "ui_preview_overlay_binding",
-            "ui_transition_overlay_show",
             "ui_transition_overlay_hide",
             "ui_native_surface_raise_ticker",
             "ui_native_surface_raise_audience",

@@ -6048,45 +6048,6 @@ class BackgroundMusicPlayer(QObject):
         except Exception:
             return 1.0, info
 
-    def _schedule_bg_normalize_retry(self, path: str, deck: str):
-        """Retry normalization shortly, to catch the async loudness result for a
-        track that started before its analysis finished (the classic 'first BGM
-        track not normalized' case). Bounded and cancelled if the track changes."""
-        try:
-            counts = getattr(self, "_bg_norm_retry", None)
-            if not isinstance(counts, dict):
-                counts = {}
-                self._bg_norm_retry = counts
-            key = (deck, path)
-            n = int(counts.get(key, 0))
-            if n >= 12:  # ~18s of grace at 1.5s spacing, then give up
-                return
-            counts[key] = n + 1
-            gen = getattr(self, "_bg_norm_gen", {})
-            token = int(gen.get(deck, 0)) if isinstance(gen, dict) else 0
-
-            def _retry():
-                try:
-                    cur_gen = getattr(self, "_bg_norm_gen", {})
-                    if isinstance(cur_gen, dict) and int(cur_gen.get(deck, 0)) != token:
-                        return  # a newer track/refresh superseded this retry
-                    if not self._bg_normalize_active():
-                        return
-                    # For the primary deck, only re-apply if this is still the
-                    # current track (secondary is short-lived; allow it).
-                    if deck == "primary" and self.playlist and 0 <= int(self.current_index) < len(self.playlist):
-                        if self.playlist[int(self.current_index)] != path:
-                            return
-                    # Re-run: applies the real gain if analysis landed, else
-                    # re-arms another bounded retry.
-                    self._refresh_bg_normalize(path, deck)
-                except Exception:
-                    pass
-
-            QTimer.singleShot(1500, _retry)
-        except Exception:
-            pass
-
     def _refresh_bg_normalize(self, path: str | None = None, deck: str = "primary"):
         """Apply per-track loudness normalization to the BASS engine so each BG
         track plays at a consistent level. The gain is per source deck; the
@@ -22586,7 +22547,6 @@ class KaraokeApp(QWidget):
         self._bgm_session_started = False   # stays False until user manually presses play
         self._manual_stop_in_progress = False
         self._playnext_pending = False
-        self._play_confirmation_open = False
         self._play_control_starting = False
         self._pending_play_start_context = None
         self._teardown_detach_sinks = []
@@ -30147,6 +30107,9 @@ class KaraokeApp(QWidget):
             early_auto_advance = True
             self._pending_intro_loop = True
             _diag("[INTRO-LOOP] media-end → auto-advance into next song's intro loop")
+        # A normal end advances too (it used to need the silent-tail skip). With nobody waiting, don't advance:
+        # that keeps the background music resume.
+        early_auto_advance = self._auto_advance_after_end(trigger, early_auto_advance)
         if early_end_reason:
             _diag(f"[END] early-end handoff reason={early_end_reason} auto_advance={early_auto_advance}")
 
@@ -30194,15 +30157,23 @@ class KaraokeApp(QWidget):
 
         self._finish_media_end_cleanup(end_silence_triggered, schedule_bg_resume=(not early_auto_advance))
         if early_auto_advance:
-            _diag(f"[END] scheduling next queued karaoke after early end ({early_end_reason})")
+            _diag(f"[END] scheduling next queued karaoke after song end ({early_end_reason or 'media_end'})")
             ended_generation = int(getattr(self, "_confirmed_singer_start_generation", 0) or 0)
             QTimer.singleShot(
                 450,
                 lambda generation=ended_generation, reason=early_end_reason: self._auto_play_next_if_generation(
                     generation,
-                    reason=reason or "early_media_end",
+                    reason=reason or "media_end",
                 ),
             )
+
+    def _auto_advance_after_end(self, trigger: str, early_auto_advance: bool) -> bool:
+        """Whether the song that just ended should be followed by the next queued one."""
+        if not any(self.is_singer_active(singer) for singer in (self.queue or [])):
+            return False
+        if early_auto_advance:
+            return True
+        return trigger != "error" and bool(self.settings.get("karaoke_auto_advance", False))
 
     def _auto_play_next_if_generation(self, ended_generation: int, *, reason: str) -> bool:
         """Run an end timer only if no newer manual playback command won."""
@@ -44209,34 +44180,6 @@ class KaraokeApp(QWidget):
             "on_deck": str(following_singer or "").strip(),
         }
 
-    def _next_up_transition_payload_from_queue(self) -> dict:
-        singer, entry = self._next_up_queue_target()
-        if not isinstance(singer, dict) or entry is None:
-            return {}
-        following = ""
-        try:
-            seen = False
-            for candidate in getattr(self, "queue", []) or []:
-                if candidate is singer:
-                    seen = True
-                    continue
-                if not seen:
-                    continue
-                if not isinstance(candidate, dict) or candidate.get("skipped", False):
-                    continue
-                if self._first_active_entry_for_singer(candidate) is not None:
-                    following = str(candidate.get("name", "") or "").strip()
-                    break
-        except Exception:
-            following = ""
-        return self._next_up_transition_payload_for(singer, entry, following_singer=following)
-
-    def _next_up_overlay_duration_sec(self) -> float:
-        try:
-            return max(1.0, min(60.0, float(self.settings.get("next_up_overlay_duration_sec", 10) or 10)))
-        except Exception:
-            return 10.0
-
     def _clear_next_up_overlay_pending(self, reason: str = ""):
         self._next_up_overlay_pending_payload = {}
         self._next_up_overlay_pending_reason = ""
@@ -44290,73 +44233,6 @@ class KaraokeApp(QWidget):
         except Exception as exc:
             _diag(f"[SONG-OUTRO] failed reason={reason}: {exc}")
             return False
-
-    def _consume_next_up_overlay_for_transition(
-        self,
-        singer: dict,
-        entry,
-        *,
-        title: str = "",
-        artist: str = "",
-        reason: str = "play_next",
-    ) -> bool:
-        try:
-            token = int(getattr(self, "_next_up_overlay_completion_token", 0) or 0)
-        except Exception:
-            token = 0
-        try:
-            consumed = int(getattr(self, "_next_up_overlay_consumed_token", 0) or 0)
-        except Exception:
-            consumed = 0
-        try:
-            pending = self.__dict__.get("_next_up_overlay_pending_payload", {}) or {}
-        except Exception:
-            pending = {}
-        if token <= 0 or consumed >= token or not isinstance(pending, dict) or not pending:
-            return False
-
-        self._next_up_overlay_consumed_token = token
-        self._clear_next_up_overlay_pending(f"suppressed_start_trigger:{reason}")
-        try:
-            _diag(f"[NEXT-UP-OVERLAY] start/resume trigger suppressed token={token} reason={reason}")
-        except Exception:
-            pass
-        return False
-
-    def _show_next_up_transition_overlay(self, payload: dict | None = None, *, reason: str = "unknown") -> bool:
-        if not bool(self.settings.get("next_up_overlay_enabled", True)):
-            return False
-        payload = payload if isinstance(payload, dict) else self._next_up_transition_payload_from_queue()
-        if not isinstance(payload, dict) or not str(payload.get("singer", "") or "").strip():
-            return False
-        started = time.perf_counter()
-        try:
-            area = getattr(getattr(self, "video_window", None), "video_area", None)
-            if area is None or not hasattr(area, "show_next_up_overlay"):
-                return False
-            duration = self._next_up_overlay_duration_sec()
-            _diag(f"[NEXT-UP-OVERLAY] show requested reason={reason} configured_duration_sec={duration:.1f}")
-            try:
-                area.show_next_up_overlay(payload, duration, reason=reason)
-            except TypeError:
-                area.show_next_up_overlay(payload, duration)
-            try:
-                preview_area = getattr(getattr(self, "preview_window", None), "video_area", None)
-                if preview_area is not None and hasattr(preview_area, "show_next_up_overlay"):
-                    preview_area.show_next_up_overlay(payload, duration, reason=f"preview:{reason}")
-            except Exception:
-                pass
-            _diag(
-                f"[NEXT-UP-OVERLAY] show reason={reason} singer={payload.get('singer', '')!r} "
-                f"title={payload.get('title', '')!r} artist={payload.get('artist', '')!r} "
-                f"on_deck={payload.get('on_deck', '')!r}"
-            )
-            return True
-        except Exception as e:
-            _diag(f"[NEXT-UP-OVERLAY] show failed reason={reason}: {e}")
-            return False
-        finally:
-            _perf_log_if_slow("ui_transition_overlay_show", (time.perf_counter() - started) * 1000.0)
 
     def _hide_next_up_transition_overlay(self, *, reason: str = "unknown", immediate: bool = True) -> None:
         started = time.perf_counter()
@@ -54237,83 +54113,6 @@ class KaraokeApp(QWidget):
 
         self._enqueue_track_path_for_singer(track_path, singer_name, key_offset)
 
-    def add_karafun_reference_to_queue(self):
-        """Add a KaraFun song reference for assisted external playback."""
-        if not bool(self.settings.get("karafun_provider_enabled", True)):
-            QMessageBox.information(self, "KaraFun Disabled", "Enable the KaraFun provider before adding KaraFun references.")
-            return
-
-        dlg = QDialog(self)
-        dlg.setWindowTitle("Add KaraFun Song")
-        dlg.setModal(True)
-        layout = QVBoxLayout(dlg)
-        layout.setContentsMargins(18, 16, 18, 14)
-        layout.setSpacing(10)
-
-        note = QLabel("KaraFun will play externally. SingWS will hold the singer active until you confirm completion.")
-        note.setWordWrap(True)
-        note.setStyleSheet(section_meta_css())
-        layout.addWidget(note)
-
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(10)
-        grid.setVerticalSpacing(8)
-
-        singer_edit = QLineEdit()
-        singer_edit.setPlaceholderText("Singer")
-        try:
-            singer_edit.setText(str(self.singer_input.text() or "").strip())
-        except Exception:
-            pass
-        artist_edit = QLineEdit()
-        artist_edit.setPlaceholderText("Artist")
-        title_edit = QLineEdit()
-        title_edit.setPlaceholderText("Song title")
-        for row, (label_text, widget) in enumerate((
-            ("Singer", singer_edit),
-            ("Artist", artist_edit),
-            ("Title", title_edit),
-        )):
-            label = QLabel(label_text)
-            label.setStyleSheet(section_meta_css())
-            grid.addWidget(label, row, 0)
-            grid.addWidget(widget, row, 1)
-        layout.addLayout(grid)
-
-        buttons = QDialogButtonBox(dlg)
-        add_btn = buttons.addButton("Add to Rotation", QDialogButtonBox.ButtonRole.AcceptRole)
-        buttons.addButton("Cancel", QDialogButtonBox.ButtonRole.RejectRole)
-        layout.addWidget(buttons)
-        buttons.rejected.connect(dlg.reject)
-
-        def accept_if_valid():
-            singer = str(singer_edit.text() or "").strip()
-            title = str(title_edit.text() or "").strip()
-            if not singer or not title:
-                QMessageBox.warning(dlg, "Missing Info", "Enter at least a singer and song title.")
-                return
-            dlg.accept()
-
-        add_btn.clicked.connect(accept_if_valid)
-
-        if dlg.exec() != QDialog.DialogCode.Accepted:
-            return
-
-        singer = str(singer_edit.text() or "").strip()
-        artist = str(artist_edit.text() or "").strip()
-        title = str(title_edit.text() or "").strip()
-        track = self._build_karafun_streaming_track(
-            artist=artist,
-            title=title,
-        )
-        song_path = track["path"]
-        song_data = (song_path, 0, None)
-        if self._add_song_to_queue(singer, song_data, track=track):
-            try:
-                self._show_processing_notification(f"Added KaraFun: {title}", level="success")
-            except Exception:
-                pass
-
     @staticmethod
     def _apply_verified_duration(entry: dict, value, *, source: str) -> bool:
         """Replace only a missing/estimated duration with verified metadata."""
@@ -56837,85 +56636,6 @@ class KaraokeApp(QWidget):
             )
         except Exception:
             pass
-
-    @staticmethod
-    def _play_confirmation_line(payload: dict, fallback: str) -> str:
-        payload = payload if isinstance(payload, dict) else {}
-        singer = str(payload.get("singer") or fallback or "Unknown singer").strip()
-        artist = str(payload.get("artist") or "").strip()
-        title = str(payload.get("title") or "").strip()
-        song = " — ".join(part for part in (artist, title) if part) or "Unknown song"
-        return f"{singer}: {song}"
-
-    def _repeated_play_payloads(self) -> tuple[dict, dict, str]:
-        pending = getattr(self, "_pending_play_start_context", None)
-        if isinstance(pending, dict):
-            current = dict(pending.get("payload") or {})
-            state = "starting"
-        else:
-            current = self._song_outro_payload_from_current()
-            state = "paused" if self._is_karaoke_paused() else "playing"
-        try:
-            next_payload = self._next_up_transition_payload_from_queue()
-        except Exception:
-            next_payload = {}
-        return current, next_payload, state
-
-    def _confirm_repeated_play_advance(self) -> bool:
-        """Describe the exact interrupt/queue effects before advancing."""
-        if bool(getattr(self, "_play_confirmation_open", False)):
-            _diag("[PLAY-COMMAND] duplicate confirmation request ignored")
-            return False
-        current, next_payload, state = self._repeated_play_payloads()
-        if not next_payload:
-            try:
-                QMessageBox.information(
-                    self,
-                    "No Next Song",
-                    "There is no playable queued song to advance to.\n\n"
-                    "Current audio and every queue entry will remain unchanged.",
-                )
-            except Exception:
-                pass
-            return False
-        current_line = self._play_confirmation_line(current, "Current singer")
-        next_line = self._play_confirmation_line(next_payload, "Next singer")
-        if state == "starting":
-            current_effect = (
-                "The pending start will be canceled. Its song will be retained and its singer "
-                "will move to the end of the rotation."
-            )
-        elif state == "paused":
-            current_effect = "The paused current song will stop and remain in performance history."
-        else:
-            current_effect = "The currently playing song will stop and remain in performance history."
-        message = (
-            f"Current ({state}):\n{current_line}\n\n"
-            f"Next to play:\n{next_line}\n\n"
-            f"{current_effect}\n"
-            "The next song will leave the pending queue only after playback successfully starts.\n"
-            "No other singer or song will be skipped, completed, deleted, or removed.\n\n"
-            "Stop the current action and play the identified next song?"
-        )
-        self._play_confirmation_open = True
-        try:
-            dlg = ConfirmInterruptDialog(
-                self,
-                title="Stop Current and Play Next?",
-                message=message,
-                confirm_text="Stop & Play Next",
-                cancel_text="Keep Current",
-            )
-            accepted = dlg.exec() == QDialog.DialogCode.Accepted
-            _diag(f"[PLAY-COMMAND] repeated play confirmation accepted={int(accepted)} state={state}")
-            return accepted
-        except Exception as exc:
-            # A broken dialog must never turn into an unconfirmed advance.
-            _diag(f"[PLAY-COMMAND] confirmation failed closed: {exc}")
-            return False
-        finally:
-            self._play_confirmation_open = False
-
 
     def _flash_play_control_kept_current(self):
         """Briefly say why Play did nothing, so the press is not silent.

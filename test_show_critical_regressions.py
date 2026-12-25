@@ -45,7 +45,6 @@ class ShowCriticalRegressionTests(unittest.TestCase):
         app._current_karaoke_song_path = ""
         app.karaoke_transport = None
         app.karaoke_playing = False
-        app._play_confirmation_open = False
         app._play_control_starting = False
         app._pending_play_start_context = None
         app._mp3g_prepare_then_play_next = ""
@@ -312,9 +311,8 @@ class ShowCriticalRegressionTests(unittest.TestCase):
         self.assertEqual(app.queue[0]["name"], "Second")
         self.assertEqual(len(app.queue[0]["songs"]), 1)
 
-    def test_duplicate_touch_events_are_coalesced_behind_confirmation(self):
+    def test_duplicate_touch_events_are_coalesced(self):
         app = self.playback_app([self.singer("Touch One"), self.singer("Touch Two")])
-        app._confirm_repeated_play_advance = lambda: False
         with mock.patch.object(self.singws.os.path, "exists", return_value=True):
             for _ in range(8):
                 app._on_play_control_clicked()
@@ -372,42 +370,6 @@ class ShowCriticalRegressionTests(unittest.TestCase):
         self.assertEqual(len(app.created_transports), 1)
         self.assertEqual(app._current_karaoke_singer_name, "Current")
         self.assertEqual([row["name"] for row in app.queue], ["Next", "Current"])
-
-    def test_repeated_play_payload_identifies_paused_current_and_next(self):
-        app = self.playback_app([self.singer("Paused"), self.singer("Next")])
-        with mock.patch.object(self.singws.os.path, "exists", return_value=True):
-            app._on_play_control_clicked()
-        app.created_transports[-1].started.emit()
-        app.karaoke_transport.paused = True
-        current, next_payload, state = app._repeated_play_payloads()
-        self.assertEqual(state, "paused")
-        self.assertEqual(current["singer"], "Paused")
-        self.assertEqual(next_payload["singer"], "Next")
-
-    def test_repeated_play_warning_names_both_songs_and_all_queue_effects(self):
-        app = self.playback_app([self.singer("Current"), self.singer("Next")])
-        with mock.patch.object(self.singws.os.path, "exists", return_value=True):
-            app._on_play_control_clicked()
-        app.created_transports[-1].started.emit()
-        captured = {}
-
-        class Dialog:
-            def __init__(_self, _parent, **kwargs):
-                captured.update(kwargs)
-
-            def exec(_self):
-                return self.singws.QDialog.DialogCode.Rejected
-
-        with mock.patch.object(self.singws, "ConfirmInterruptDialog", Dialog):
-            self.assertFalse(app._confirm_repeated_play_advance())
-        message = captured["message"]
-        self.assertIn("Current (playing)", message)
-        self.assertIn("Current:", message)
-        self.assertIn("Next:", message)
-        self.assertIn("will stop", message)
-        self.assertIn("No other singer or song will be skipped, completed, deleted, or removed", message)
-        self.assertEqual(captured["confirm_text"], "Stop & Play Next")
-        self.assertEqual(captured["cancel_text"], "Keep Current")
 
     def test_manual_play_wins_over_nearby_stale_automatic_advance(self):
         app = self.playback_app([self.singer("Manual"), self.singer("Untouched")])

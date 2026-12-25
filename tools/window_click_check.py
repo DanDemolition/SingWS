@@ -91,7 +91,7 @@ def itempos(w):
     it = w.item(0) if hasattr(w, "item") else None
     return w.visualItemRect(it).center() if it is not None else QPoint(5, 5)
 SIMPLE = ["configure_eq", "configure_ticker", "configure_settings", "configure_backgrounds", "configure_network", "_show_audio_output_menu",
-          "open_library_locations_dialog", "add_karafun_reference_to_queue", "open_rotation_view", "open_header_qr_preview"]
+          "open_library_locations_dialog", "open_rotation_view", "open_header_qr_preview"]
 NAMES = SIMPLE + ["history", "waiting", "bgm", "duplicates", "queue_menu", "search_menu"]
 crashes, boxes = [], []
 for name in NAMES:

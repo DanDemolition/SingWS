@@ -50,18 +50,8 @@ class KaraFunProviderTests(unittest.TestCase):
 
 
 
-    def test_manual_karafun_add_only_requires_singer_artist_title(self):
+    def test_karafun_reference_without_a_provider_id_still_builds(self):
         source = Path("0.2.18.1.py").read_text(encoding="utf-8")
-        manual = source[source.index("def add_karafun_reference_to_queue"):]
-        manual = manual[:manual.index("def _build_karafun_streaming_track")]
-        self.assertIn('("Singer", singer_edit)', manual)
-        self.assertIn('("Artist", artist_edit)', manual)
-        self.assertIn('("Title", title_edit)', manual)
-        self.assertNotIn("url_edit", manual)
-        self.assertNotIn("track_id_edit", manual)
-        self.assertNotIn("URL / File", manual)
-        self.assertNotIn("Track ID", manual)
-
         builder = source[source.index("def _build_karafun_streaming_track"):]
         builder = builder[:builder.index("def _on_search_result_double_clicked")]
         self.assertIn('reference_id = provider_track_id or provider_url or f"manual:{uuid.uuid4().hex}"', builder)

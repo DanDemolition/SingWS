@@ -56,7 +56,7 @@ class ShowScreenVfxTests(unittest.TestCase):
         singer_start = source[source.index("def _trigger_show_screen_singer_start_vfx"):]
         singer_start = singer_start[:singer_start.index("def _next_show_transition_style")]
         outro = source[source.index("def _mark_next_up_overlay_pending_after_completion"):]
-        outro = outro[:outro.index("def _consume_next_up_overlay_for_transition")]
+        outro = outro[:outro.index("\n    def ", 10)]
 
         self.assertIn("style = self._next_show_transition_style()", singer_start)
         self.assertIn("style = self._next_show_transition_style()", outro)
