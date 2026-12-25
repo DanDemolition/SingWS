@@ -4662,7 +4662,7 @@ DEFAULTS = {
     # which it starts the background music, and a separate low-priority process (the Rust song-end model, singws-songend) is driven through an idealised run of the same song; [SONGEND-SHADOW]
     # logs ONLY a difference (more than 1.5 s or another reason; song lengths and numbers only, never names). The app's own decision is always the one acted on.
     "songend_shadow": True,
-    "songend_rust_owns_rules": True,         # the other song-end rules except auto-advance: Rust's answer is used even if Python's differs; false = Python keeps the last word
+    "songend_rust_owns_rules": True,         # the other song-end rules: Rust's answer is used even if Python's differs; false = Python keeps the last word
     "songend_rust_owns_timing": True,        # pre-start, effective duration and audio end: Rust's answer is used even if Python's differs (proven on the 2026-12-20 Intel show); false = Python keeps the last word
     "songend_drive_prestart": True,          # on by default (2026-11-28; Python keeps the last word): Rust answers the pre-start question at each tick when it agrees with Python (songend_drive.py); Python decides otherwise
     "songend_drive_floors": True,            # on by default (2026-11-28; Python keeps the last word): Rust also answers the effective-duration floor and the verified audio end when it equals Python (songend_drive.py)
@@ -22233,7 +22233,7 @@ class SoundboardStrip(QWidget):
 
 
 def _songend_rust_owns_rules(app) -> bool:
-    """Setting songend_rust_owns_rules (default on): Rust's answer to the song-end rules (all but auto-advance) is used even if Python's differs. Off on a stub app without settings."""
+    """Setting songend_rust_owns_rules (default on): Rust's answer to the song-end rules is used even if Python's differs. Off on a stub app without settings."""
     try:
         settings = object.__getattribute__(app, "__dict__").get("settings")
         return isinstance(settings, dict) and bool(settings.get("songend_rust_owns_rules", True))
@@ -25223,7 +25223,7 @@ class KaraokeApp(QWidget):
 
     def _new_bgm_master_processor(self):
         """The BGM master processor: the Rust one when `master_dsp_engine` is "rust" (the default) and its library loads (BASS then calls
-        Rust directly, no Python on the audio thread), otherwise the Python reference. Applies from the next launch."""
+        Rust directly, no Python on the audio thread), otherwise a settings holder that processes nothing. Applies from the next launch."""
         want = str(self.settings.get("master_dsp_engine", "rust") or "rust").strip().lower()
         if want == "rust":
             try:
@@ -25232,7 +25232,7 @@ class KaraokeApp(QWidget):
                 _diag("[MASTER-AUDIO] BGM master processor engine=rust (native DSP callback)")
                 return proc
             except Exception as exc:
-                _diag(f"[MASTER-AUDIO] Rust master DSP unavailable ({exc}); using the Python processor")
+                _diag(f"[MASTER-AUDIO] Rust master DSP unavailable ({exc}); keeping its settings only")
         from singws_master_audio import MasterAudioProcessor
         return MasterAudioProcessor(sample_rate=44100, channels=2)
 
@@ -30179,27 +30179,23 @@ class KaraokeApp(QWidget):
     def _auto_play_next_if_generation(self, ended_generation: int, *, reason: str) -> bool:
         """Run an end timer only if no newer manual playback command won."""
         current_generation = int(getattr(self, "_confirmed_singer_start_generation", 0) or 0)
+        pending = getattr(self, "_pending_play_start_token", None) is not None
+        busy = bool(getattr(self, "_next_in_progress", False))
+        verdict = "stale" if current_generation != int(ended_generation) else ("yielded" if (pending or busy) else "play")
         if _songend_steps_enabled(self):
             try:
                 import songend_drive
-                _active = getattr(self, "_pending_play_start_token", None) is not None or bool(getattr(self, "_next_in_progress", False))
-                songend_drive.decide_auto_advance(
-                    "stale" if current_generation != int(ended_generation) else ("yielded" if _active else "play"),
-                    ended_generation, current_generation, getattr(self, "_pending_play_start_token", None) is not None,
-                    bool(getattr(self, "_next_in_progress", False)), log=_diag_rate_limited_songend,
-                )
+                verdict = songend_drive.decide_auto_advance(verdict, ended_generation, current_generation, pending, busy,
+                                                            log=_diag_rate_limited_songend, own=_songend_rust_owns_rules(self))
             except Exception:
                 pass
-        if current_generation != int(ended_generation):
+        if verdict == "stale":
             _diag(
                 f"[PLAY-COMMAND] stale auto-advance ignored reason={reason} "
                 f"ended_generation={int(ended_generation)} current_generation={current_generation}"
             )
             return False
-        if (
-            getattr(self, "_pending_play_start_token", None) is not None
-            or bool(getattr(self, "_next_in_progress", False))
-        ):
+        if verdict == "yielded":
             _diag(f"[PLAY-COMMAND] auto-advance yielded to active command reason={reason}")
             return False
         self.play_next_file(skip_confirmation=True, command_source=f"automatic:{reason}")

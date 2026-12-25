@@ -69,7 +69,7 @@ def main() -> int:
     ap.add_argument("--settings", default=os.path.expanduser("~/SingWS/settings.json"))
     args = ap.parse_args()
     from rust_master_dsp import RustMasterProcessor, RustDspUnavailable
-    from singws_master_audio import MasterAudioProcessor, DEFAULT_PARAMS
+    from reference_dsp.master import MasterAudioProcessor, DEFAULT_PARAMS
 
     try:
         RustMasterProcessor(sample_rate=RATE, channels=2)

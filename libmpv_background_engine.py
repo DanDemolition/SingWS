@@ -147,6 +147,7 @@ class LibmpvBackgroundEngine:
         self._master_ramp_elapsed_frames = 0
         self._eq = None
         self._eq_configured = False
+        self._native_eq = None
         self._master_proc = None
         self._master_proc_configured = False
         self._meter = 0.0
@@ -549,16 +550,23 @@ class LibmpvBackgroundEngine:
             eq = self._eq
             if eq is not None:
                 try:
-                    if not self._eq_configured:
-                        eq.configure_stream(self.sample_rate, CHANNELS)
-                        self._eq_configured = True
-                    processed = eq.process_f32_array(mixed)
+                    if hasattr(eq, "process_f32_array"):
+                        if not self._eq_configured:
+                            eq.configure_stream(self.sample_rate, CHANNELS)
+                            self._eq_configured = True
+                        processed = eq.process_f32_array(mixed)
+                    else:
+                        # The app's EQ object holds settings only; the Rust library does the filtering.
+                        if self._native_eq is None:
+                            from rust_master_dsp import RustGraphicEq
+                            self._native_eq = RustGraphicEq(self.sample_rate)
+                        processed = self._native_eq.process(eq, mixed)
                     if processed is not mixed:
                         mixed = np.asarray(processed, dtype=np.float32)
                 except Exception:
                     pass
             proc = self._master_proc
-            if proc is not None:
+            if proc is not None and hasattr(proc, "process_f32_array"):
                 try:
                     if not self._master_proc_configured:
                         proc.configure_stream(self.sample_rate, CHANNELS)

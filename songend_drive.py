@@ -268,7 +268,7 @@ def decide_can_overlap(python_value, crossfade, early_auto, end_silence, early_r
                         "has_bg": bool(has_bg), "has_playlist": bool(has_playlist), "bg_playing": bool(bg_playing), "bg_enabled": bool(bg_enabled), "bg_autoplay": bool(bg_autoplay)}, log, own)
 
 
-def decide_auto_advance(python_value: str, ended, current, pending_token, next_in_progress, log=None) -> str:
+def decide_auto_advance(python_value: str, ended, current, pending_token, next_in_progress, log=None, own: bool = False) -> str:
     """The early-end auto-advance timer: "play", "stale" (a newer song start won) or "yielded" (another play command is active)."""
     try:
         rust, ok = _ask({"op": "auto_advance", "ended": int(ended), "current": int(current), "pending_token": bool(pending_token), "next_in_progress": bool(next_in_progress)})
@@ -279,8 +279,9 @@ def decide_auto_advance(python_value: str, ended, current, pending_token, next_i
     if not ok or not isinstance(rust, str):
         return python_value
     if rust != python_value:
+        chosen = rust if own and rust in ("play", "stale", "yielded") else python_value
         if log:
-            log(f"[{TAG}] decision=auto_advance python={python_value} rust={rust} selected={python_value} owner=python-fallback disagreement=1")
-        return python_value
+            log(f"[{TAG}] decision=auto_advance python={python_value} rust={rust} selected={chosen} owner={'rust' if chosen == rust else 'python-fallback'} disagreement=1")
+        return chosen
     _agreed("auto_advance", log)
     return rust

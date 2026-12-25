@@ -227,3 +227,41 @@ class RustMasterProcessor:
             self.close()
         except Exception:
             pass
+
+
+class RustGraphicEq:
+    """The Rust 10-band EQ, for the fallback player (the Rust music engine has its own). Takes its gains from the app's EQ settings."""
+
+    def __init__(self, sample_rate: float):
+        lib = _load()
+        lib.singws_eq_create.argtypes = [ctypes.c_double]
+        lib.singws_eq_create.restype = ctypes.c_void_p
+        lib.singws_eq_set_gains.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        lib.singws_eq_set_gains.restype = None
+        lib.singws_eq_process_f32.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
+        lib.singws_eq_process_f32.restype = ctypes.c_int32
+        lib.singws_eq_destroy.argtypes = [ctypes.c_void_p]
+        lib.singws_eq_destroy.restype = None
+        self._lib = lib
+        self._h = lib.singws_eq_create(float(sample_rate))
+        if not self._h:
+            raise RustDspUnavailable("singws_eq_create failed")
+        self._gains = None
+
+    def process(self, settings, samples: np.ndarray) -> np.ndarray:
+        """`settings` is the app's GraphicEQ; `samples` is (frames, 2). Returns the input itself when the EQ is off or flat."""
+        if not settings.enabled() or settings.is_flat():
+            return samples
+        gains = tuple(float(g) for g in settings.gains_db())[:10]
+        if gains != self._gains:
+            self._lib.singws_eq_set_gains(self._h, (ctypes.c_float * 10)(*gains))
+            self._gains = gains
+        out = np.array(samples, dtype=np.float32, order="C")
+        if self._lib.singws_eq_process_f32(self._h, out.ctypes.data, out.size) != 0:
+            return samples
+        return out
+
+    def __del__(self):
+        if getattr(self, "_h", None):
+            self._lib.singws_eq_destroy(self._h)
+            self._h = None

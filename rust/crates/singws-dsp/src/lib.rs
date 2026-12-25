@@ -5,6 +5,7 @@
 //! locks and no unsafe code in the processing path.
 #![forbid(unsafe_code)]
 
+pub mod eq;
 pub mod master;
 
 pub use master::{DEFAULTS, MAX_CHANNELS, MasterProcessor, PARAM_COUNT, PARAM_NAMES, Params};

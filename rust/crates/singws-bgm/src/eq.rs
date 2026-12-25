@@ -13,12 +13,7 @@ use std::sync::Arc;
 
 use crate::engine::Effect;
 
-pub const EQ_BANDS_HZ: [f64; 10] = [31.5, 63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0];
-pub const EQ_MAX_GAIN_DB: f32 = 12.0;
-/// Bandwidth between the half-gain points, in octaves (BASS: 12 semitones).
-pub const EQ_BANDWIDTH_OCTAVES: f64 = 1.0;
-/// A band counts as flat below this (the app attaches the EQ only when it is enabled and not flat).
-const FLAT_DB: f32 = 0.01;
+pub use singws_dsp::eq::{EQ_BANDS_HZ, EQ_BANDWIDTH_OCTAVES, EQ_MAX_GAIN_DB, StereoEq, peaking};
 
 struct Shared {
     enabled: AtomicBool,
@@ -43,38 +38,18 @@ impl EqHandle {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-struct Coef {
-    b0: f64,
-    b1: f64,
-    b2: f64,
-    a1: f64,
-    a2: f64,
-}
-
-/// RBJ peaking filter.
-pub fn peaking(fc: f64, gain_db: f64, bw_octaves: f64, rate: f64) -> [f64; 5] {
-    let a = 10f64.powf(gain_db / 40.0);
-    let w0 = 2.0 * std::f64::consts::PI * fc.min(rate * 0.49) / rate;
-    let alpha = w0.sin() * (std::f64::consts::LN_2 / 2.0 * bw_octaves * w0 / w0.sin()).sinh();
-    let a0 = 1.0 + alpha / a;
-    [(1.0 + alpha * a) / a0, -2.0 * w0.cos() / a0, (1.0 - alpha * a) / a0, -2.0 * w0.cos() / a0, (1.0 - alpha / a) / a0]
-}
-
 pub struct GraphicEq {
     shared: Arc<Shared>,
-    rate: f64,
     seen: u64,
     active: bool,
-    coef: [Coef; 10],
-    z: [[[f64; 2]; 2]; 10],
+    filter: StereoEq,
 }
 
 impl GraphicEq {
     /// Returns the effect (to put in the engine's chain) and its control handle. Starts disabled and flat.
     pub fn new(sample_rate: u32) -> (Self, EqHandle) {
         let shared = Arc::new(Shared { enabled: AtomicBool::new(false), gains: Default::default(), generation: AtomicU64::new(1) });
-        let fx = Self { shared: shared.clone(), rate: sample_rate as f64, seen: 0, active: false, coef: [Coef::default(); 10], z: [[[0.0; 2]; 2]; 10] };
+        let fx = Self { shared: shared.clone(), seen: 0, active: false, filter: StereoEq::new(sample_rate as f64) };
         (fx, EqHandle(shared))
     }
 
@@ -84,14 +59,9 @@ impl GraphicEq {
             return;
         }
         let enabled = self.shared.enabled.load(Ordering::Acquire);
-        let mut any = false;
-        for i in 0..10 {
-            let g = f32::from_bits(self.shared.gains[i].load(Ordering::Relaxed));
-            any |= g.abs() > FLAT_DB;
-            let c = peaking(EQ_BANDS_HZ[i], g as f64, EQ_BANDWIDTH_OCTAVES, self.rate);
-            self.coef[i] = Coef { b0: c[0], b1: c[1], b2: c[2], a1: c[3], a2: c[4] };
-        }
-        self.active = enabled && any;
+        let gains: [f32; 10] = std::array::from_fn(|i| f32::from_bits(self.shared.gains[i].load(Ordering::Relaxed)));
+        self.filter.set_gains_db(&gains);
+        self.active = enabled && !self.filter.is_flat();
         self.seen = gen_now;
     }
 }
@@ -99,22 +69,8 @@ impl GraphicEq {
 impl Effect for GraphicEq {
     fn process(&mut self, buf: &mut [f32]) {
         self.refresh();
-        if !self.active {
-            return;
-        }
-        for frame in buf.chunks_exact_mut(2) {
-            for (ch, s) in frame.iter_mut().enumerate() {
-                let mut x = *s as f64;
-                for band in 0..10 {
-                    let c = self.coef[band];
-                    let z = &mut self.z[band][ch];
-                    let y = c.b0 * x + z[0];
-                    z[0] = c.b1 * x - c.a1 * y + z[1];
-                    z[1] = c.b2 * x - c.a2 * y;
-                    x = y;
-                }
-                *s = x as f32;
-            }
+        if self.active {
+            self.filter.process(buf);
         }
     }
 }

@@ -181,7 +181,7 @@ class AdapterTests(unittest.TestCase):
         self.assertAlmostEqual(rms(e.render(4800)) / base, 4.0, delta=0.1)
 
     def test_graphic_eq_changes_the_sound_and_detaches(self):
-        from singws_eq import GraphicEQ
+        from reference_dsp.eq import GraphicEQ
         e = self.e
         e.load(self.f("k.wav", hz=1000, amp=0.05, seconds=6.0), paused=False, volume=1.0)
         e.render(RATE // 2)
@@ -198,7 +198,7 @@ class AdapterTests(unittest.TestCase):
         self.assertAlmostEqual(20 * math.log10(rms(e.render(RATE // 2)) / flat), 0.0, delta=0.2)
 
     def test_master_processor_limiter_follows_the_processor_parameters(self):
-        from singws_master_audio import MasterAudioProcessor
+        from reference_dsp.master import MasterAudioProcessor
         e = self.e
         e.load(self.f("hot.wav", hz=220, amp=0.95, seconds=6.0), paused=False, volume=1.0)
         e.render(RATE // 2)

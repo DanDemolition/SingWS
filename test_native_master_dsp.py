@@ -12,7 +12,7 @@ import numpy as np
 os.environ.setdefault("SINGWS_DSP_LIB", str(Path.home() / ".cache/singws-rust-target/release/libsingws_dsp_ffi.dylib"))
 
 import rust_master_dsp
-from singws_master_audio import DEFAULT_PARAMS, MasterAudioProcessor
+from reference_dsp.master import DEFAULT_PARAMS, MasterAudioProcessor
 
 AVAILABLE = rust_master_dsp.available()
 TOL = 2e-5   # both write float32; observed differences are ~1e-7
@@ -167,7 +167,7 @@ class HostWiringTests(unittest.TestCase):
     def test_host_falls_back_to_python_when_the_library_is_missing(self):
         body = self.SRC.split("def _new_bgm_master_processor")[1].split("def _ensure_bgm_master_processor")[0]
         self.assertIn('want == "rust"', body)
-        self.assertIn("using the Python processor", body)
+        self.assertIn("keeping its settings only", body)
         self.assertIn("MasterAudioProcessor(sample_rate=44100, channels=2)", body)
 
 

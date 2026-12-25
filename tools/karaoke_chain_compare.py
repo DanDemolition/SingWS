@@ -95,8 +95,8 @@ def mpv_render(src_path, af_chain):
 
 def rust_render(src_path, frames, eq_on, eq_gains, master_on, params):
     import rust_bgm_engine as rbe
-    from singws_eq import GraphicEQ
-    from singws_master_audio import MasterAudioProcessor
+    from reference_dsp.eq import GraphicEQ
+    from reference_dsp.master import MasterAudioProcessor
     e = rbe.RustBackgroundEngine(headless=True, sample_rate=RATE)
     try:
         e.set_master_volume(1.0)

@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from singws_master_audio import MasterAudioProcessor
+from reference_dsp.master import MasterAudioProcessor
 
 SR = 48000
 ISOLATE = {"gate_enabled": 0.0, "eq_enabled": 0.0, "comp_enabled": 0.0, "exciter_enabled": 0.0,

@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from singws_master_audio import MasterAudioProcessor, DEFAULT_PARAMS
+from reference_dsp.master import MasterAudioProcessor, DEFAULT_PARAMS
 
 
 SR = 44100

@@ -26,7 +26,7 @@ import karaoke_chain_compare as kc  # noqa: E402
 
 
 def reference(wav, params):
-    from singws_master_audio import MasterAudioProcessor
+    from reference_dsp.master import MasterAudioProcessor
     p = MasterAudioProcessor(sample_rate=kc.RATE, channels=2)
     quiet = {"gate_enabled": 0.0, "eq_enabled": 0.0, "limiter_enabled": 0.0, "exciter_mix": 0.0, "comp_enabled": 1.0}
     p.set_params({**params, **quiet})

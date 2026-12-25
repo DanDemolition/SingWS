@@ -763,3 +763,46 @@ pub unsafe extern "C" fn singws_macshim_keep_awake(op: i32, reason: *const std::
     }))
     .unwrap_or(-1)
 }
+// ---- graphic EQ for the fallback player (the music engine has its own) ------------------------------------------
+
+/// A new flat EQ for interleaved stereo. Free with `singws_eq_destroy`.
+#[unsafe(no_mangle)]
+pub extern "C" fn singws_eq_create(sample_rate: f64) -> *mut Mutex<singws_dsp::eq::StereoEq> {
+    if !(sample_rate > 0.0) {
+        return std::ptr::null_mut();
+    }
+    Box::into_raw(Box::new(Mutex::new(singws_dsp::eq::StereoEq::new(sample_rate))))
+}
+
+/// # Safety
+/// `eq` comes from `singws_eq_create`; `gains` points to 10 floats.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn singws_eq_set_gains(eq: *const Mutex<singws_dsp::eq::StereoEq>, gains: *const f32) {
+    let (Some(eq), false) = (unsafe { eq.as_ref() }, gains.is_null()) else { return };
+    let gains: [f32; 10] = std::array::from_fn(|i| unsafe { *gains.add(i) });
+    if let Ok(mut inner) = eq.lock() {
+        inner.set_gains_db(&gains);
+    }
+}
+
+/// # Safety
+/// `eq` comes from `singws_eq_create`; `samples` points to `floats` interleaved stereo samples.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn singws_eq_process_f32(eq: *const Mutex<singws_dsp::eq::StereoEq>, samples: *mut f32, floats: u32) -> i32 {
+    let (Some(eq), false) = (unsafe { eq.as_ref() }, samples.is_null()) else { return -1 };
+    let buf = unsafe { std::slice::from_raw_parts_mut(samples, floats as usize) };
+    match catch_unwind(AssertUnwindSafe(|| eq.lock().map(|mut inner| inner.process(buf)).is_ok())) {
+        Ok(true) => 0,
+        _ => -1,
+    }
+}
+
+/// # Safety
+/// `eq` comes from `singws_eq_create` and is not used again.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn singws_eq_destroy(eq: *mut Mutex<singws_dsp::eq::StereoEq>) {
+    if !eq.is_null() {
+        drop(unsafe { Box::from_raw(eq) });
+    }
+}
+

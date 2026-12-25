@@ -30,7 +30,7 @@ R = kc.RATE
 
 
 def reference(wav, params):
-    from singws_master_audio import MasterAudioProcessor
+    from reference_dsp.master import MasterAudioProcessor
     p = MasterAudioProcessor(sample_rate=R, channels=2)
     quiet = {"eq_enabled": 0.0, "comp_enabled": 0.0, "limiter_enabled": 0.0, "exciter_mix": 0.0, "gate_enabled": 1.0}
     p.set_params({**params, **quiet})

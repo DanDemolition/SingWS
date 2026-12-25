@@ -352,8 +352,14 @@ class RustOwnsRulesTests(unittest.TestCase):
         with mock.patch.object(drive, "_ask", return_value=({"fire": True}, True)):
             self.assertEqual(drive.decide_eos_step({"guard": 1, "fire": False}, 1, True, False, own=True), {"guard": 1, "fire": False})
 
-    def test_auto_advance_is_not_owned(self):
-        self.assertNotIn("own", drive.decide_auto_advance.__code__.co_varnames)
+    def test_auto_advance_takes_rusts_answer_when_owned(self):
+        real = drive._ask
+        drive._ask = lambda req: ("yielded", True)
+        try:
+            self.assertEqual(drive.decide_auto_advance("play", 1, 1, False, False, own=True), "yielded")
+            self.assertEqual(drive.decide_auto_advance("play", 1, 1, False, False), "play")
+        finally:
+            drive._ask = real
 
 
 if __name__ == "__main__":

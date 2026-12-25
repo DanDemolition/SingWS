@@ -114,8 +114,8 @@ class RustPadChannelTests(unittest.TestCase):
         self.assertLess(self.level(), 1e-4)
 
     def test_pads_follow_the_eq_and_the_master_chain_like_the_music(self):
-        from singws_eq import GraphicEQ
-        from singws_master_audio import MasterAudioProcessor
+        from reference_dsp.eq import GraphicEQ
+        from reference_dsp.master import MasterAudioProcessor
         ch = self.channel()
         ch.load(tone(self.tmp.name, "k.wav", hz=1000, amp=0.05, seconds=6.0), 1.0)
         ch.play()

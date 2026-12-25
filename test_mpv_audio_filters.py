@@ -222,7 +222,7 @@ class EqFidelityTests(unittest.TestCase):
     def test_lavfi_eq_matches_the_numpy_eq(self):
         try:
             import numpy as np
-            from singws_eq import GraphicEQ
+            from reference_dsp.eq import GraphicEQ
         except Exception as exc:  # pragma: no cover
             self.skipTest(f"numpy/scipy/singws_eq unavailable: {exc}")
 
