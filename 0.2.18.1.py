@@ -4805,6 +4805,7 @@ DEFAULTS = {
     ],
     "rotation_vfx_enabled": True,    # rotation particles/glows/parallax; smooth core scroll remains when off
     "karafun_provider_enabled": True, # Assisted external KaraFun references; no protected playback inside SingWS
+    "karafun_fallback_for_missing": True,  # a phone request for a song with no local file plays KaraFun's version (exact artist and title only)
     "karafun_include_online_search": False, # Opt-in: merge server CSV KaraFun catalog rows into desktop search
     "loudness_scan_holds_for_playback": True, # False = keep scanning under a live song (faster pass, risks GUI stalls)
     "karafun_top100_sync": False,        # Once a day, read KaraFun's Top US chart in a windowless Chrome and send it to the venue server for the request page's "Top 100 ideas" list (karafun_top100.py)
@@ -60168,6 +60169,29 @@ class KaraokeApp(QWidget):
             or provider_track_id.casefold().startswith("kf_")
         )
 
+    def _karafun_fallback_entry(self, artist: str, title: str) -> dict | None:
+        """KaraFun's catalog entry for a requested song this Mac has no file for. Exact artist and title only: a near miss must stay with the host.
+        Network call; runs on the request resolve thread."""
+        settings = self.settings
+        if not (artist and title and settings.get("karafun_fallback_for_missing", True) and settings.get("karafun_provider_enabled", True)):
+            return None
+        try:
+            search = SongSearchThread(
+                0, f"{artist} {title}",
+                karafun_search_url=_network_normalize_base_url(settings.get("base_url", "")) + "/karafun_search.php",
+                karafun_tenant=str(settings.get("user", settings.get("tenant", "")) or ""),
+                network_allowed=getattr(self, "_network_circuit_allows", None),
+                network_failure=getattr(self, "_network_circuit_failure", None),
+                network_success=getattr(self, "_network_circuit_success", None),
+            )
+            wanted = (song_index.normalize_text(artist), song_index.normalize_text(title))
+            for row in search._karafun_rows([]):
+                if (song_index.normalize_text(row.get("artist", "")), song_index.normalize_text(row.get("title", ""))) == wanted:
+                    return row
+        except Exception as exc:
+            _diag(f"[KARAFUN-FALLBACK] lookup failed: {exc!r}")
+        return None
+
     def _prepare_remote_request_add_payload(self, req: dict) -> dict:
         """Resolve a remote request into a ready-to-insert queue payload.
 
@@ -60270,7 +60294,14 @@ class KaraokeApp(QWidget):
             if local_mp4_matches:
                 matches = local_mp4_matches
         if not matches:
-            return self._remote_request_failure_payload(req, "no_local_library_match", match_result="no_match")
+            entry = None if is_karafun else self._karafun_fallback_entry(artist, title)
+            if not entry:
+                return self._remote_request_failure_payload(req, "no_local_library_match", match_result="no_match")
+            # provider_track_id so far is the venue songbook's number, never a KaraFun id.
+            provider_track_id = str(entry.get("provider_track_id") or "")
+            provider_url = ""
+            _diag(f"[KARAFUN-FALLBACK] no local file, using KaraFun singer={singer!r} artist={artist!r} title={title!r} id={provider_track_id}")
+            return _external_karafun_payload()
 
         host_priority = normalize_disc_priority(self.settings.get("disc_id_priority", ""), max_items=10)
         singer_brand_raw = request_preferred_disc_brand(req)
