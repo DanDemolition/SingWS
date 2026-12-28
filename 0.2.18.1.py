@@ -22,7 +22,7 @@ from pathlib import Path
 sys.setswitchinterval(0.001)
 
 _GST_RUNTIME_DEBUG = {}
-APP_VERSION = "1.0.5.5"
+APP_VERSION = "1.0.5.6"
 PROCESS_STARTUP_UTC = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 PROCESS_SESSION_UUID = str(uuid.uuid4())
 PROCESSING_NOTIFICATION_TIMEOUT_MS = 15000
@@ -49105,6 +49105,16 @@ class KaraokeApp(QWidget):
                 body += f"<br><a href='room://gif/{quote(gid, safe='')}'><img src='{uri}'></a> <span style='color:#B4B8C6;font-size:11px'>GIF · GIPHY (click to open)</span>"
         return body
 
+    def _open_link_without_waiting(self, link: str) -> None:
+        """Hand a web link to the browser without blocking the window: macOS held QDesktopServices.openUrl for 6.8 s mid-song (show of 2026-12-24)."""
+        if sys.platform == "darwin":
+            try:
+                subprocess.Popen(["/usr/bin/open", link], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return
+            except OSError as exc:
+                _diag(f"[CHAT] could not start the link opener: {exc}")
+        QDesktopServices.openUrl(QUrl(link))
+
     def _on_room_anchor(self, url):
         parts = [unquote(p) for p in url.toString().replace("room://", "", 1).split("/") if p != ""]
         if not parts: return
@@ -49114,7 +49124,7 @@ class KaraokeApp(QWidget):
         if action == "gif" and len(parts) > 1:
             full = self._room_gif_full.get(parts[1])
             if full and re.match(r"^https://(media[0-9]*|i)\.giphy\.com/", full):
-                QDesktopServices.openUrl(QUrl(full))
+                self._open_link_without_waiting(full)
             return
         if action in ("remove", "restore", "approve", "resolve") and len(parts) > 1:
             self._room_action("resolve_reports" if action == "resolve" else action, {"id": int(parts[1])}); return

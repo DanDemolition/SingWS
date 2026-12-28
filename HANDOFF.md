@@ -1,5 +1,7 @@
 # SingWS handoff
 
+**2026-12-27 (1.0.5.6).** 1.0.5.5 plus: a chat GIF opens through `/usr/bin/open` so the window does not wait (6.8 s freeze at the 2026-12-24 Intel show, which was otherwise clean). The Rust library scan is still `shadow`: no scan has been compared on the Intel Mac.
+
 **2026-12-24 (1.0.5.5).** KaraFun version plays when a requested file is missing (`karafun_fallback_for_missing`, not yet tried live). The Python EQ and master-chain audio maths left the app: `singws_eq.py` and `singws_master_audio.py` now hold settings only; the maths lives in `reference_dsp/` for tests and tools. If the Rust music engine fails to start, the libmpv fallback now takes its EQ (`RustGraphicEq`) and master chain from the Rust DSP library. Rust now has the last word on auto-advance too (agreed in rehearsal on this Mac, not yet on a show).
 
 **2026-12-24 (later, NOT released).** A phone request for an online-songbook song with no local file now plays KaraFun's version when KaraFun's catalog has the exact artist and title (`_karafun_fallback_entry`, setting `karafun_fallback_for_missing`, default on, needs `karafun_provider_enabled`; `test_karafun_fallback.py`). Otherwise it goes to the waiting list as before. Same day, rehearsed on this Mac: queue reorder, duet with auto-play, host deletion, phone requests. Not yet tried live with a missing file.

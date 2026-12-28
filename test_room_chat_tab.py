@@ -1,4 +1,5 @@
 """Host app Room chat tab: rendering, filters, moderation links, alerts. Real Qt widgets (offscreen)."""
+import _test_profile  # noqa: F401
 import ast
 import os
 import re
@@ -24,14 +25,14 @@ except Exception:  # pragma: no cover - environments without a working Qt
 METHODS = {'_room_chat_conn', '_update_room_tab_title', '_room_poll_tick', '_apply_room_list',
            '_room_display_name', '_render_room_chat', '_on_room_anchor', '_room_view_open', '_room_channel_counts',
            '_chat_tab_labels', '_on_chat_tab_changed', '_room_thread_keys', '_room_say_context', '_refresh_room_compose',
-           '_room_say_send', '_room_attachment_html', '_host_chat_media_rows', '_host_chat_media_unread'}
+           '_room_say_send', '_open_link_without_waiting', '_room_attachment_html', '_host_chat_media_rows', '_host_chat_media_unread'}
 
 
 @lru_cache(maxsize=1)
 def namespace():
     tree = ast.parse(Path('0.2.18.1.py').read_text())
     nodes = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in METHODS]
-    ns = {'re': re, 'time': time, 'quote': quote, 'unquote': unquote, 'Qt': Qt, 'QUrl': QUrl, 'QImage': QImage,
+    ns = {'re': re, 'time': time, 'sys': SimpleNamespace(platform='darwin'), 'subprocess': mock.Mock(), 'quote': quote, 'unquote': unquote, 'Qt': Qt, 'QUrl': QUrl, 'QImage': QImage,
           '_v': lambda name: '#dddddd', '_diag': lambda *a: None,
           '_network_normalize_base_url': lambda u: u.rstrip('/'), 'requests': mock.Mock(),
           'threading': SimpleNamespace(Thread=lambda target=None, **kw: SimpleNamespace(start=lambda: target()))}
@@ -210,14 +211,15 @@ class RoomTabTests(unittest.TestCase):
         host._render_room_chat()
         self.assertIn('room://gif/abcde', self.html(host))
         self.assertNotIn('evil', self.html(host))
-        with mock.patch.dict(namespace(), {'QDesktopServices': mock.Mock()}) as _:
-            opened = namespace()['QDesktopServices']
+        host._open_link_without_waiting = lambda link: namespace()['_open_link_without_waiting'](host, link)
+        with mock.patch.dict(namespace(), {'subprocess': mock.Mock()}) as _:
+            opened = namespace()['subprocess']
             host._on_room_anchor(QUrl('room://gif/abcde'))
-            opened.openUrl.assert_called_once()
+            opened.Popen.assert_called_once()
             opened.reset_mock()
             host._room_gif_full['bad'] = 'https://evil.example/f.gif'
             host._on_room_anchor(QUrl('room://gif/bad'))
-            opened.openUrl.assert_not_called()
+            opened.Popen.assert_not_called()
 
     def test_attention_alerts_once_and_badge_counts(self):
         host = self.make()
