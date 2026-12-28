@@ -51,3 +51,9 @@ At the next show, also try:
   - auto-play next ON for a few songs
   - a request for a song you do not have a file for (the KaraFun version should play)
   - before or after the show: rescan the library, then quit and run  bash tools/after_show.sh  and send the zip
+
+Comparing the Rust library scan (once, NOT before or during a show: the scan is heavier and the window may stall):
+  1. Quit SingWS, then:   bash tools/compare_scan.sh on
+  2. Open SingWS and rescan the library. Leave it alone for 15 minutes after the scan finishes.
+  3. Quit SingWS, then:   bash tools/compare_scan.sh off
+  4.                      bash tools/after_show.sh     and send the zip.
