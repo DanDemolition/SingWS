@@ -1,5 +1,7 @@
 # SingWS handoff
 
+**2026-12-28 (1.0.5.7, built, NOT released).** `[STARTUP-PHASE]` timing lines (the Intel launch freeze, 2.4-5.3 s on 2026-12-27, has no stall dumps to explain it); the Intel check reads the pre-midnight log; `compare_scan.sh` in the kit (the scan shadow skips libraries over 20,000 tracks).
+
 **2026-12-27 (1.0.5.6).** 1.0.5.5 plus: a chat GIF opens through `/usr/bin/open` so the window does not wait (6.8 s freeze at the 2026-12-24 Intel show, which was otherwise clean). The Rust library scan is still `shadow`: no scan has been compared on the Intel Mac.
 
 **2026-12-24 (1.0.5.5).** KaraFun version plays when a requested file is missing (`karafun_fallback_for_missing`, not yet tried live). The Python EQ and master-chain audio maths left the app: `singws_eq.py` and `singws_master_audio.py` now hold settings only; the maths lives in `reference_dsp/` for tests and tools. If the Rust music engine fails to start, the libmpv fallback now takes its EQ (`RustGraphicEq`) and master chain from the Rust DSP library. Rust now has the last word on auto-advance too (agreed in rehearsal on this Mac, not yet on a show).

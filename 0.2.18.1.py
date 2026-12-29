@@ -22,7 +22,7 @@ from pathlib import Path
 sys.setswitchinterval(0.001)
 
 _GST_RUNTIME_DEBUG = {}
-APP_VERSION = "1.0.5.6"
+APP_VERSION = "1.0.5.7"
 PROCESS_STARTUP_UTC = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 PROCESS_SESSION_UUID = str(uuid.uuid4())
 PROCESSING_NOTIFICATION_TIMEOUT_MS = 15000
@@ -3814,6 +3814,15 @@ class _StepClock:
                 _diag(f"[{self.label}] steps total={total:.0f}ms {parts} {extra}".rstrip())
         except Exception:
             pass
+
+
+def _startup_phase_line(started: float, phases) -> str:
+    """One log line: how long each part of building the main window took."""
+    parts, last = [], started
+    for name, at in phases:
+        parts.append(f"{name}={(at - last) * 1000.0:.0f}ms")
+        last = at
+    return f"[STARTUP-PHASE] {' '.join(parts)} total={(last - started) * 1000.0:.0f}ms"
 
 
 def _perf_log_if_slow(name: str, ms: float):
@@ -22451,6 +22460,12 @@ class KaraokeApp(QWidget):
     def __init__(self):
         super().__init__()
         _startup_started = time.monotonic()
+        # Where the launch time goes. The first minute takes no stack dumps, so these marks are the only record of a slow start.
+        _phases = []
+
+        def _phase(name):
+            _phases.append((name, time.monotonic()))
+
         from PyQt6.QtCore import Qt
         self._ui_call_requested.connect(
             self._dispatch_ui_call,
@@ -22541,7 +22556,9 @@ class KaraokeApp(QWidget):
         self._results_base_point_size = 14 if sys.platform == "darwin" else 10
         self._queue_base_point_size = 14 if sys.platform == "darwin" else 10
 
+        _phase("settings")
         self.bg_music = BackgroundMusicPlayer(self)
+        _phase("music_player")
 
         # Flag to indicate an active karaoke track (used to lock out BG play)
         self.karaoke_playing = False
@@ -23012,6 +23029,7 @@ class KaraokeApp(QWidget):
         except Exception:
             pass
 
+        _phase("main_panels")
         self.video_window = VideoWindow(
             get_singer_list_callback=self.get_singer_names_for_ticker,
             get_time_left_callback=self._get_time_left_text
@@ -24853,6 +24871,7 @@ class KaraokeApp(QWidget):
         self._retune_daw_snapshot_timer("startup")
 
         self.rotation_view = None
+        _phase("controls")
 
                 
         self.rotation_post_timer = QTimer(self)
@@ -24860,6 +24879,7 @@ class KaraokeApp(QWidget):
         self.rotation_post_timer.timeout.connect(self.post_rotation)
         
         self.load_data()
+        _phase("load_data")
         self._setup_undo_system()
         self._bootstrap_bg_playlist_on_startup()
         self.search_tracks()
@@ -24959,6 +24979,12 @@ class KaraokeApp(QWidget):
         self._start_perf_summary_timer()
         try:
             _perf_log_if_slow("app_startup", (time.monotonic() - _startup_started) * 1000.0)
+        except Exception:
+            pass
+        _phase("finish")
+        try:
+            _diag(_startup_phase_line(_startup_started, _phases))
+            QTimer.singleShot(0, lambda: _diag(f"[STARTUP-PHASE] first_idle_at={(time.monotonic() - _startup_started) * 1000.0:.0f}ms"))
         except Exception:
             pass
 

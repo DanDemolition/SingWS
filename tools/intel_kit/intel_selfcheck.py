@@ -298,13 +298,24 @@ def newest_log(home: Path) -> Path | None:
     return logs[-1] if logs else None
 
 
+def read_log(log: Path) -> str:
+    """The newest log, with the part rotated away at midnight in front of it: a show that runs past 00:00 has its launch line in "<name>.<date>"."""
+    text = log.read_text(errors="replace")
+    if '[LAUNCH] {"build_id"' not in text:
+        for older in sorted(log.parent.glob(log.name + ".*"), reverse=True):
+            text = older.read_text(errors="replace") + text
+            if '[LAUNCH] {"build_id"' in text:
+                break
+    return text
+
+
 def check_log(r: Report, home: Path, expect_version: str) -> None:
     r.head("5. The newest log (what the last launch and show did)")
     log = newest_log(home)
     if log is None:
         r.warn("no log yet: open SingWS, then run this again")
         return
-    text = log.read_text(errors="replace")
+    text = read_log(log)
     launches = re.findall(r'\[LAUNCH\] \{"build_id":"([^"]*)"', text)
     if not launches:
         r.warn(f"{log.name}: no launch line (an old log, or SingWS has not started today)")
