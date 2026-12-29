@@ -443,5 +443,60 @@ class GuardTests(unittest.TestCase):
         self.assertIn("    def remove_selected(self):\n        shift_held = bool(QApplication.keyboardModifiers()", src)
 
 
+class ToolbarCommandTests(unittest.TestCase):
+    """skip_song, mark_top, set_lock, clear, undo: the old window's remaining queue buttons."""
+
+    def harness(self, mode="rotation"):
+        queue = [{"singer_id": f"s{i}", "name": f"Singer {i}", "songs": [entry(i + 1)], "skipped": False, "has_sung": False, "round_sung": False,
+                  "rotation_marker": i == 0, "created_at": float(i)} for i in range(3)]
+        h = Harness(queue)
+        a = h.app
+        a.settings["queue_mode"] = mode
+        a.save_settings = lambda: h.record("save_settings")
+        a._update_rotation_lock_button = lambda: None
+        a._perform_clear_queue = lambda: h.record("clear")
+        return h
+
+    def test_song_skip_is_set_not_toggled(self):
+        h = self.harness()
+        self.assertEqual(h.command("queue.skip_song", {"entry_id": "local:uid2", "skipped": True}), (True, "changed"))
+        self.assertTrue(h.app.queue[1]["songs"][0]["skipped"])
+        self.assertEqual(h.command("queue.skip_song", {"entry_id": "local:uid2", "skipped": True}), (True, "no_change"))
+        self.assertTrue(h.app.queue[1]["songs"][0]["skipped"])
+        self.assertEqual(h.command("queue.skip_song", {"entry_id": "local:nope", "skipped": True}), (False, "unknown_entry"))
+
+    def test_mark_top_and_lock_only_in_rotation_mode(self):
+        h = self.harness()
+        self.assertEqual(h.command("queue.set_lock", {"locked": True}), (False, "lock_not_available"))  # the marked singer is already next
+        self.assertEqual(h.command("queue.mark_top", {"singer_id": "s2"}), (True, "changed"))
+        self.assertEqual([s["rotation_marker"] for s in h.app.queue], [False, False, True])
+        self.assertEqual(h.command("queue.set_lock", {"locked": True}), (True, "changed"))
+        self.assertTrue(h.app.settings["rotation_locked"])
+        self.assertEqual(h.command("queue.set_lock", {"locked": True}), (True, "no_change"))
+        self.assertEqual(h.command("queue.set_lock", {"locked": False}), (True, "changed"))
+        classic = self.harness("classic")
+        self.assertEqual(classic.command("queue.mark_top", {"singer_id": "s2"}), (False, "not_rotation_mode"))
+        self.assertEqual(classic.command("queue.set_lock", {"locked": True}), (False, "not_rotation_mode"))
+
+    def test_clear_and_undo(self):
+        h = self.harness()
+        self.assertEqual(h.command("queue.undo", {}), (False, "nothing_to_undo"))
+        self.assertEqual(h.command("queue.clear", {}), (True, "changed"))
+        self.assertIn(("clear",), h.calls)
+        for s in h.app.queue:
+            s["songs"] = []
+        self.assertEqual(h.command("queue.clear", {}), (False, "nothing_to_clear"))
+
+    def test_drag_uses_a_position_and_dry_run_changes_nothing(self):
+        h = self.harness()
+        self.assertTrue(h.command("queue.move_singer", {"singer_id": "s2", "direction": "position", "position": 1})[0])
+        self.assertEqual([s["singer_id"] for s in h.app.queue], ["s2", "s0", "s1"])
+        h.app.settings["shell_commands"] = "dry_run"
+        for action, args in (("queue.clear", {}), ("queue.undo", {}), ("queue.set_lock", {"locked": True})):
+            self.assertEqual(h.command(action, args), (True, f"dry_run: would {action}"))
+        self.assertNotIn(("clear",), h.calls)
+        self.assertEqual(h.command("queue.set_lock", {"locked": "yes"}), (False, "bad_locked"))
+
+
 if __name__ == "__main__":
     unittest.main()

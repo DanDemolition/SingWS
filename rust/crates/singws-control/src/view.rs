@@ -54,6 +54,7 @@ pub struct ViewModel {
     pub rotation: Value,
     pub queue_sig: Option<String>,
     pub singers: Vec<SingerRow>,
+    queue_state: (bool, bool, String),
     /// the app's room chat summary (null until it sends one)
     pub chat: Value,
     /// thumbnails of chat pictures/GIFs the app sent (`photo:77` / `gif:id` -> a JPEG data address), oldest first, bounded; kept out of `to_json` (they are large)
@@ -101,6 +102,11 @@ pub fn humanize(message: &str) -> (String, &'static str) {
         "bad_request_id" => (format!("The app refused the command ({m})"), "error"),
         "shell_commands_off" => ("Remote control is switched off in the app (setting shell_commands)".into(), "error"),
         "no_change" => ("Already there; nothing changed".into(), "ok"),
+        "not_rotation_mode" => ("Only in rotation mode".into(), "warn"),
+        "lock_not_available" => ("Can't lock: the top-of-rotation singer is already next".into(), "warn"),
+        "nothing_to_clear" => ("There are no songs to clear".into(), "warn"),
+        "nothing_to_undo" => ("Nothing to undo".into(), "warn"),
+        "undo_failed" => ("Undo did not work".into(), "error"),
         "bad_direction" | "bad_skipped" | "missing_request_id" | "missing_sent_at" => (format!("The app refused the command ({m})"), "error"),
         "added" => ("Song added".into(), "ok"),
         "skipped" => ("Skipped to the next track".into(), "ok"),
@@ -298,6 +304,7 @@ impl ViewModel {
             Incoming::Queue(q) => {
                 self.queue_sig = Some(q.queue_sig.clone());
                 self.singers = q.singers.clone();
+                self.queue_state = (q.rotation_mode, q.locked, q.undo.clone());
             }
             Incoming::Tick { position, duration, remaining: _, playing } => {
                 self.playback.position = *position;
@@ -367,6 +374,7 @@ impl ViewModel {
             "bg": {"playing": self.bg.playing, "volume": self.bg.volume, "index": self.bg.index, "track": self.bg.track},
             "rotation": {"last": current("last"), "current": current("current"), "next": current("next")},
             "queue_sig": self.queue_sig,
+            "rotation_mode": self.queue_state.0, "locked": self.queue_state.1, "undo": self.queue_state.2,
             "singers": self.singers.iter().map(|s| json!({
                 "singer_id": s.singer_id, "name": s.name, "skipped": s.skipped, "marker": s.marker,
                 "songs": s.songs.iter().map(|y| json!({"entry_id": y.entry_id, "artist": y.artist, "title": y.title, "skipped": y.skipped})).collect::<Vec<_>>(),
@@ -400,6 +408,7 @@ mod tests {
         Output::Message(Incoming::Queue(QueueMsg {
             queue_sig: "sig2".into(),
             singers: vec![SingerRow { singer_id: "s1".into(), name: "Dana".into(), skipped: false, marker: true, songs: vec![SongRow { entry_id: "e1".into(), artist: "A".into(), title: "T".into(), skipped: false }] }],
+            rotation_mode: true, locked: false, undo: String::new(),
         }))
     }
 

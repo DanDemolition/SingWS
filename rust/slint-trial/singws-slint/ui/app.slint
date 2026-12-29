@@ -35,6 +35,8 @@ export struct EqBand { label: string, gain: float }
 export struct ChatEntry { header: bool, key: string, text: string, mine: bool, picture: image, has-picture: bool }
 export struct SingerItem { number: string, name: string }
 export struct PickItem { id: string, name: string, on: bool }
+export struct QSong { id: string, label: string, title: string, skipped: bool }
+export struct QSinger { id: string, number: string, name: string, skipped: bool, marker: bool, songs: [QSong] }
 
 component TabButton inherits Rectangle {
     in property <string> label;
@@ -45,6 +47,7 @@ component TabButton inherits Rectangle {
     background: selected ? Theme.accent : Theme.card;
     accessible-role: tab;
     accessible-label: label;
+    accessible-action-default => { root.clicked(); }
     Text { text: label; color: selected ? #ffffff : Theme.text-dim; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
     TouchArea { clicked => { root.clicked(); } }
 }
@@ -75,6 +78,7 @@ component Btn inherits Rectangle {
     height: 32px; border-radius: 6px; background: ta.pressed ? tone.darker(0.3) : tone; opacity: enabled ? 1 : 0.45;
     border-width: 1px; border-color: Theme.card-border;
     accessible-role: button; accessible-label: label; accessible-enabled: enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
     HorizontalLayout { padding-left: 14px; padding-right: 14px; Text { text: label; color: #ffffff; font-size: 13px; vertical-alignment: center; } }
     ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }
@@ -86,7 +90,7 @@ component HSlider inherits Rectangle {
     height: 24px;
     accessible-role: slider; accessible-value: round(value * 100) + "%";
     Rectangle { y: 10px; height: 4px; border-radius: 2px; background: Theme.card-border; }
-    Rectangle { y: 10px; height: 4px; border-radius: 2px; background: Theme.accent; width: root.width * root.value; }
+    Rectangle { x: 0; y: 10px; height: 4px; border-radius: 2px; background: Theme.accent; width: root.width * root.value; }
     Rectangle { x: (root.width - 16px) * root.value; y: 4px; width: 16px; height: 16px; border-radius: 8px; background: #ffffff; }
     ta := TouchArea {
         function set() { root.value = max(0, min(1, self.mouse-x / root.width)); }
@@ -157,12 +161,20 @@ export component TvWindow inherits Window {
 }
 
 export component App inherits Window {
-    title: "SingWS (Slint trial, read-only)";
-    preferred-width: 980px; preferred-height: 720px;
+    title: "SingWS (new window, test)";
+    preferred-width: 1220px; preferred-height: 720px;
     background: Theme.canvas;
     default-font-size: 13px;
 
     in-out property <int> tab: 0;
+    in property <[QSinger]> q-singers; in property <[LibItem]> q-found; in property <string> q-found-status;
+    callback q-send(string, string, string, string, int); callback q-search(string);
+    // the queue editor: 0 closed, 1 rename, 2 brand, 3 message, 4 key, 5 speed, 6 replace
+    in-out property <int> qed-kind: 0; in-out property <string> qed-id; in-out property <string> qed-name; in-out property <string> qed-text; in-out property <int> qed-num: 0;
+    in-out property <string> q-sure;
+    in property <bool> q-rotation; in property <bool> q-locked; in property <string> q-undo;
+    // dragging a singer: who, where the pointer is (in list coordinates) and the 1-based place under it
+    in-out property <string> q-drag; in-out property <length> q-drag-y; in-out property <int> q-drop: 0;
     in property <string> ticker-text;
     in property <string> ticker-message;
     in property <string> ticker-status;
@@ -209,6 +221,7 @@ export component App inherits Window {
         padding: 12px; spacing: 10px;
         HorizontalLayout {
             spacing: 4px; alignment: start;
+            TabButton { label: "Queue"; width: 70px; selected: root.tab == 13; clicked => { root.tab = 13; } }
             TabButton { label: "Ticker"; width: 80px; selected: root.tab == 0; clicked => { root.tab = 0; } }
             TabButton { label: "Waitlist"; width: 80px; selected: root.tab == 1; clicked => { root.tab = 1; } }
             TabButton { label: "Status"; width: 80px; selected: root.tab == 2; clicked => { root.tab = 2; } }
@@ -224,9 +237,114 @@ export component App inherits Window {
             TabButton { label: "Chat"; width: 70px; selected: root.tab == 12; clicked => { root.tab = 12; } }
         }
 
+        if root.tab == 13 : VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 6px;
+                PageTitle { text: c-enabled ? "QUEUE" : "QUEUE (connect on the Controls tab)"; vertical-alignment: center; horizontal-stretch: 1; }
+                Btn { label: q-undo == "" ? "Undo" : "Undo " + q-undo; enabled: c-enabled && q-undo != ""; clicked => { root.q-send("Undo", "queue.undo", "", "", 0); } }
+                if q-rotation : Btn { label: q-locked ? "Unlock rotation" : "Lock rotation"; tone: q-locked ? Theme.accent : Theme.card; enabled: c-enabled;
+                    clicked => { root.q-send(q-locked ? "Unlock rotation" : "Lock rotation", "queue.set_lock", "", "", q-locked ? 0 : 1); } }
+                Btn { label: q-sure == "clear" ? "Sure? Clears every song" : "Clear queue"; tone: #5a1f2a; enabled: c-enabled && q-singers.length > 0;
+                    clicked => { if (root.q-sure == "clear") { root.q-sure = ""; root.q-send("Clear queue", "queue.clear", "", "", 0); } else { root.q-sure = "clear"; } } }
+            }
+            if qed-kind != 0 : Rectangle {
+                border-radius: 8px; background: Theme.card; border-width: 1px; border-color: Theme.accent; height: qed-body.preferred-height; vertical-stretch: 0;
+                qed-body := VerticalLayout {
+                    padding: 10px; spacing: 8px; alignment: start;
+                    Text { text: (qed-kind == 1 ? "Rename singer: " : qed-kind == 2 ? "Preferred brands (such as KV, SC; empty clears): " : qed-kind == 3 ? "Direct message to " : qed-kind == 4 ? "Change key: " : qed-kind == 5 ? "Change speed: " : "Replace song: ") + qed-name; color: #ffffff; font-size: 13px; wrap: word-wrap; }
+                    if qed-kind <= 3 : SearchBox { placeholder: qed-kind == 1 ? "New name" : qed-kind == 2 ? "Brands" : "Message"; text <=> root.qed-text; }
+                    if qed-kind == 6 : SearchBox { placeholder: "Search your library for the new song"; edited(t) => { root.q-search(t); } }
+                    if qed-kind == 6 : Text { text: q-found-status; color: Theme.text-dim; font-size: 12px; }
+                    if qed-kind == 6 : ScrollView {
+                        height: 180px;
+                        VerticalLayout {
+                            spacing: 2px; alignment: start;
+                            for f in q-found : HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: f.artist + "  -  " + f.title + "     " + f.right; color: Theme.text; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                Btn { label: "Use"; enabled: c-enabled; clicked => { root.q-send("Replace " + root.qed-name, "queue.replace_song", root.qed-id, "", f.id); root.qed-kind = 0; } }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        if qed-kind == 4 || qed-kind == 5 : Text { text: qed-kind == 4 ? "Key " + (qed-num > 0 ? "+" : "") + qed-num : "Speed " + qed-num + "%"; color: Theme.text; font-size: 13px; vertical-alignment: center; }
+                        if qed-kind == 4 || qed-kind == 5 : Btn { label: "−"; clicked => { if (root.qed-num > (root.qed-kind == 4 ? -5 : 70)) { root.qed-num -= (root.qed-kind == 4 ? 1 : 5); } } }
+                        if qed-kind == 4 || qed-kind == 5 : Btn { label: "+"; clicked => { if (root.qed-num < (root.qed-kind == 4 ? 5 : 130)) { root.qed-num += (root.qed-kind == 4 ? 1 : 5); } } }
+                        Rectangle { horizontal-stretch: 1; }
+                        Btn { label: "Cancel"; clicked => { root.qed-kind = 0; } }
+                        if qed-kind != 6 : Btn { label: "OK"; tone: Theme.accent; enabled: c-enabled && (qed-kind == 2 || qed-kind >= 4 || qed-text != "");
+                            clicked => {
+                                root.q-send((root.qed-kind == 1 ? "Rename " : root.qed-kind == 2 ? "Brands for " : root.qed-kind == 3 ? "Message to " : root.qed-kind == 4 ? "Key for " : "Speed for ") + root.qed-name,
+                                    root.qed-kind == 1 ? "queue.rename_singer" : root.qed-kind == 2 ? "queue.set_singer_brand" : root.qed-kind == 3 ? "queue.message_singer" : root.qed-kind == 4 ? "queue.set_song_key" : "queue.set_song_tempo",
+                                    root.qed-id, root.qed-text, root.qed-num);
+                                root.qed-kind = 0;
+                            } }
+                    }
+                }
+            }
+            if q-singers.length == 0 : Text { text: "Nobody in the queue"; color: Theme.text-dim; font-size: 12px; }
+            ScrollView {
+                vertical-stretch: 1; mouse-drag-pan-enabled: false;
+                VerticalLayout {
+                    spacing: 4px; alignment: start;
+                    for q[i] in q-singers : card := Rectangle {
+                        property <bool> under: root.q-drag != "" && root.q-drag-y >= self.y && root.q-drag-y < self.y + self.height + 4px;
+                        changed under => { if (self.under) { root.q-drop = i + 1; } }
+                        border-radius: 8px; background: Theme.card; opacity: q.skipped || root.q-drag == q.id ? 0.7 : 1;
+                        border-width: under && root.q-drag != q.id ? 2px : 0px; border-color: Theme.accent;
+                        VerticalLayout {
+                            padding: 8px; spacing: 4px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Rectangle {
+                                    width: 24px;
+                                    Text { text: "≡"; color: Theme.label; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
+                                    handle := TouchArea {
+                                        enabled: c-enabled; mouse-cursor: grab;
+                                        pointer-event(e) => {
+                                            if (e.kind == PointerEventKind.down) { root.q-drop = 0; root.q-drag-y = card.y + self.absolute-position.y - card.absolute-position.y + self.mouse-y; root.q-drag = q.id; }
+                                            if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                                                if (e.kind == PointerEventKind.up && root.q-drop > 0 && root.q-drop != i + 1) { root.q-send("Move " + q.name, "queue.move_singer", q.id, "position", root.q-drop); }
+                                                root.q-drag = "";
+                                            }
+                                        }
+                                        moved => { if (self.pressed) { root.q-drag-y = card.y + self.absolute-position.y - card.absolute-position.y + self.mouse-y; } }
+                                    }
+                                }
+                                Text { text: q.number + "  " + q.name + (q.marker ? "   START" : "") + (q.skipped ? "   SKIPPED" : ""); color: #ffffff; font-size: 14px; font-weight: 600; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                Btn { label: "▲"; enabled: c-enabled; clicked => { root.q-send("Move " + q.name + " up", "queue.move_singer", q.id, "up", 0); } }
+                                Btn { label: "▼"; enabled: c-enabled; clicked => { root.q-send("Move " + q.name + " down", "queue.move_singer", q.id, "down", 0); } }
+                                if root.q-rotation : Btn { label: "Top"; enabled: c-enabled && !q.marker; clicked => { root.q-send("Top of rotation: " + q.name, "queue.mark_top", q.id, "", 0); } }
+                                Btn { label: "Rename"; clicked => { root.qed-kind = 1; root.qed-id = q.id; root.qed-name = q.name; root.qed-text = q.name; } }
+                                Btn { label: "Brand"; clicked => { root.qed-kind = 2; root.qed-id = q.id; root.qed-name = q.name; root.qed-text = ""; } }
+                                Btn { label: "Message"; clicked => { root.qed-kind = 3; root.qed-id = q.id; root.qed-name = q.name; root.qed-text = ""; } }
+                                Btn { label: q.skipped ? "Unskip" : "Skip"; enabled: c-enabled; clicked => { root.q-send((q.skipped ? "Unskip " : "Skip ") + q.name, "queue.skip_singer", q.id, "", q.skipped ? 0 : 1); } }
+                                Btn { label: root.q-sure == q.id ? "Sure?" : "Remove"; tone: #5a1f2a; enabled: c-enabled;
+                                    clicked => { if (root.q-sure == q.id) { root.q-sure = ""; root.q-send("Remove " + q.name, "queue.remove_singer", q.id, "", 0); } else { root.q-sure = q.id; } } }
+                            }
+                            for y in q.songs : HorizontalLayout {
+                                spacing: 6px; padding-left: 28px;
+                                Text { text: y.label; color: y.skipped ? Theme.label : Theme.text-dim; font-size: 12px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                Btn { label: y.skipped ? "Unskip" : "Skip"; enabled: c-enabled; clicked => { root.q-send((y.skipped ? "Unskip " : "Skip ") + y.title, "queue.skip_song", y.id, "", y.skipped ? 0 : 1); } }
+                                Btn { label: "Replace"; clicked => { root.qed-kind = 6; root.qed-id = y.id; root.qed-name = y.title; root.q-search(""); } }
+                                Btn { label: "Key"; clicked => { root.qed-kind = 4; root.qed-id = y.id; root.qed-name = y.title; root.qed-num = 0; } }
+                                Btn { label: "Speed"; clicked => { root.qed-kind = 5; root.qed-id = y.id; root.qed-name = y.title; root.qed-num = 100; } }
+                                Btn { label: "▲"; enabled: c-enabled; clicked => { root.q-send("Move song up", "queue.move_song", y.id, "up", 0); } }
+                                Btn { label: "▼"; enabled: c-enabled; clicked => { root.q-send("Move song down", "queue.move_song", y.id, "down", 0); } }
+                                Btn { label: root.q-sure == y.id ? "Sure?" : "×"; tone: #5a1f2a; enabled: c-enabled;
+                                    clicked => { if (root.q-sure == y.id) { root.q-sure = ""; root.q-send("Remove " + y.title, "queue.remove_song", y.id, "", 0); } else { root.q-sure = y.id; } } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if root.tab == 0 : VerticalLayout {
             spacing: 10px;
-            PageTitle { text: "TICKER (read-only: not connected to the app)"; }
+            PageTitle { text: c-enabled ? "TICKER" : "TICKER (read-only: not connected to the app)"; }
             Text { text: ticker-status; color: Theme.text-dim; font-size: 12px; wrap: word-wrap; }
             Rectangle {
                 height: 56px; border-radius: 8px; background: Theme.card; border-width: 1px; border-color: Theme.card-border; clip: true;
@@ -478,12 +596,6 @@ export component App inherits Window {
                 if c-login-error != "" : Text { text: c-login-error; color: #ff8a8a; font-size: 13px; wrap: word-wrap; }
             }
             if c-logged-in : HorizontalLayout { alignment: start; Btn { label: "Disconnect"; clicked => { root.c-disconnect(); } } }
-            if c-result != "" : Rectangle {
-                height: res.preferred-height + 14px; border-radius: 8px;
-                background: c-result-kind == "ok" ? #12301f : c-result-kind == "warn" ? #33290f : #3a1414;
-                accessible-role: text; accessible-label: c-result;
-                res := Text { x: 7px; y: 7px; width: parent.width - 14px; text: c-result; color: #ffffff; font-size: 13px; wrap: word-wrap; }
-            }
             Rectangle {
                 border-radius: 10px; background: Theme.card; border-width: 1px; border-color: Theme.card-border; height: now-col.preferred-height;
                 now-col := VerticalLayout {
@@ -513,7 +625,6 @@ export component App inherits Window {
                 Btn { label: "+"; clicked => { if (root.lib-key < 12) { root.lib-key += 1; } } }
             }
             Text { visible: !c-enabled; text: "To add songs to the rotation, connect on the Controls tab (the app must be online)."; color: Theme.text-dim; font-size: 12px; }
-            if c-result != "" : Text { text: c-result; color: c-result-kind == "ok" ? Theme.good : Theme.warn; font-size: 13px; wrap: word-wrap; }
             Text { text: lib-status; color: Theme.text-dim; font-size: 12px; }
             // ListView draws only the visible rows (all rows are the same height): 500 results cost the same as 10
             ListView {
@@ -664,10 +775,6 @@ export component App inherits Window {
             spacing: 10px;
             PageTitle { text: c-enabled ? "CHAT" : "CHAT (read-only: not connected to the app)"; }
             Text { text: chat-status; color: Theme.text-dim; font-size: 12px; wrap: word-wrap; }
-            if c-result != "" : Rectangle {
-                height: cres.preferred-height + 14px; border-radius: 6px; background: c-result-kind == "ok" ? #12301f : c-result-kind == "warn" ? #33290f : #3a1414;
-                cres := Text { x: 7px; y: 7px; width: parent.width - 14px; text: c-result; color: #ffffff; font-size: 13px; wrap: word-wrap; }
-            }
             HorizontalLayout {
                 spacing: 8px; alignment: start;
                 for t[ti] in chat-tabs : Btn { label: t; tone: chat-tab == ti ? Theme.accent : Theme.card; clicked => { root.chat-set-tab(ti); } }
@@ -705,6 +812,12 @@ export component App inherits Window {
                 Btn { label: chat-sure ? "Sure?" : "Send"; tone: Theme.accent; enabled: chat-can-say && say-box.text != "";
                     clicked => { root.chat-say(say-box.text); if (!chat-sure && chat-tab != 0) { say-box.text = ""; } } }
             }
+        }
+        Rectangle {
+            height: 30px; vertical-stretch: 0; border-radius: 6px; clip: true;
+            background: c-result == "" ? transparent : c-result-kind == "ok" ? #12301f : c-result-kind == "warn" ? #33290f : #3a1414;
+            accessible-role: text; accessible-label: c-result;
+            Text { x: 7px; width: parent.width - 14px; height: parent.height; vertical-alignment: center; text: c-result; color: #ffffff; font-size: 13px; overflow: elide; }
         }
     }
 }

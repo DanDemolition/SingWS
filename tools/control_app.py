@@ -38,6 +38,7 @@ async def main():
     ap.add_argument("--mode", default="apply")
     ap.add_argument("--mute", action="store_true", help="receive commands but never answer (a frozen app)")
     ap.add_argument("--settings-file", default=None, help="write the app's settings here whenever it saves them (the shell's EQ and Music tabs read this file)")
+    ap.add_argument("--rotation", action="store_true", help="run the queue in rotation mode (Top and Lock)")
     ap.add_argument("--library", default=None, help="write the ids of a throwaway song library to this file and let the app add those songs (queue.add_song)")
     args = ap.parse_args()
     m = module()
@@ -57,6 +58,9 @@ async def main():
         h = Harness(queue)
     app = h.app
     app.settings.update({"shell_commands": args.mode, "user": args.tenant})
+    if args.rotation:
+        app.settings["queue_mode"] = "rotation"
+        app._update_rotation_lock_button = lambda: None  # no real buttons here
     played = []
     # the "Waiting for add" page's state: three waiting requests; the app's REAL waitlist methods run on it (bound below), the server calls are recorded
     waitlist_events = []

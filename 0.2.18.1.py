@@ -29004,7 +29004,7 @@ class KaraokeApp(QWidget):
             worker.send_json(full)
             if queue_sig is not None:
                 try:
-                    worker.send_json({"type": "queue", "user": full["user"], "queue_sig": queue_sig, "singers": self._shell_queue_summary(),
+                    worker.send_json({"type": "queue", "user": full["user"], "queue_sig": queue_sig, "singers": self._shell_queue_summary(), **self._shell_queue_state(),
                                       "waitlist": self._shell_waitlist_summary(), "updated_at": int(time.time())})
                 except Exception:
                     pass
@@ -50864,7 +50864,47 @@ class KaraokeApp(QWidget):
         self.toggle_singer_skip(idx)
         return "changed"
 
-    _SHELL_QUEUE_ACTIONS = ("queue.noop", "queue.move_singer", "queue.move_song", "queue.remove_song", "queue.remove_singer", "queue.skip_singer", "queue.add_song", "library.search", "bg.next", "bg.play_track", "eq.set", "queue.set_song_key", "queue.set_song_tempo", "queue.rename_singer", "queue.set_singer_brand", "queue.message_singer", "queue.replace_song", "waitlist.remove", "waitlist.restore", "waitlist.add", "waitlist.edit", "history.edit_song", "history.add_song", "settings.set", "chat.say", "chat.media")
+    def shell_queue_set_song_skipped(self, entry_id: str, skipped: bool) -> str:
+        singer_idx, song_idx = self._queue_entry_position_by_id(entry_id)
+        if singer_idx < 0:
+            return "unknown_entry"
+        entry = self.queue[singer_idx]["songs"][song_idx]
+        if bool(entry.get("skipped", False) if isinstance(entry, dict) else False) == bool(skipped):
+            return "no_change"
+        self.toggle_song_skip(singer_idx, song_idx)
+        return "changed"
+
+    def shell_queue_mark_top(self, singer_id: str) -> str:
+        if not self._is_rotation_mode():
+            return "not_rotation_mode"
+        idx = self._queue_singer_index_by_id(singer_id)
+        if idx < 0:
+            return "unknown_singer"
+        self.mark_top_of_rotation(idx)
+        return "changed"
+
+    def shell_queue_set_lock(self, locked: bool) -> str:
+        if not self._is_rotation_mode():
+            return "not_rotation_mode"
+        if bool(self._is_rotation_locked()) == bool(locked):
+            return "no_change"
+        if locked and not self._rotation_lock_can_enable():
+            return "lock_not_available"
+        self.toggle_rotation_lock_button()
+        return "changed"
+
+    def shell_queue_clear(self) -> str:
+        if not any((s or {}).get("songs") for s in (self.queue or [])):
+            return "nothing_to_clear"
+        self._perform_clear_queue()
+        return "changed"
+
+    def shell_queue_undo(self) -> str:
+        if not getattr(self, "_undo_stack", None):
+            return "nothing_to_undo"
+        return "changed" if self.undo_last_action() else "undo_failed"
+
+    _SHELL_QUEUE_ACTIONS = ("queue.noop", "queue.move_singer", "queue.move_song", "queue.remove_song", "queue.remove_singer", "queue.skip_singer", "queue.add_song", "library.search", "bg.next", "bg.play_track", "eq.set", "queue.set_song_key", "queue.set_song_tempo", "queue.rename_singer", "queue.set_singer_brand", "queue.message_singer", "queue.replace_song", "queue.skip_song", "queue.mark_top", "queue.set_lock", "queue.clear", "queue.undo", "waitlist.remove", "waitlist.restore", "waitlist.add", "waitlist.edit", "history.edit_song", "history.add_song", "settings.set", "chat.say", "chat.media")
 
     def _log_shell_commands_ready(self) -> None:
         """One launch line when remote shell commands are switched on, so a report can tell "on but never used" from "off"."""
@@ -51015,11 +51055,11 @@ class KaraokeApp(QWidget):
                 return remember(False, "bad_position")
         elif action in ("queue.move_singer", "queue.move_song") and where not in ("up", "down", "top", "bottom"):
             return remember(False, "bad_direction")
-        if action in ("queue.move_singer", "queue.remove_singer", "queue.skip_singer", "queue.rename_singer", "queue.set_singer_brand", "queue.message_singer") and self._queue_singer_index_by_id(singer_id) < 0:
+        if action in ("queue.move_singer", "queue.remove_singer", "queue.skip_singer", "queue.rename_singer", "queue.set_singer_brand", "queue.message_singer", "queue.mark_top") and self._queue_singer_index_by_id(singer_id) < 0:
             return remember(False, "unknown_singer")
-        if action in ("queue.move_song", "queue.remove_song", "queue.set_song_key", "queue.set_song_tempo", "queue.replace_song") and self._queue_entry_position_by_id(entry_id)[0] < 0:
+        if action in ("queue.move_song", "queue.remove_song", "queue.set_song_key", "queue.set_song_tempo", "queue.replace_song", "queue.skip_song") and self._queue_entry_position_by_id(entry_id)[0] < 0:
             return remember(False, "unknown_entry")
-        if action == "queue.skip_singer" and not isinstance(args.get("skipped"), bool):
+        if action in ("queue.skip_singer", "queue.skip_song") and not isinstance(args.get("skipped"), bool):
             return remember(False, "bad_skipped")
         if action in ("queue.set_song_key", "queue.set_song_tempo"):
             field = "key" if action == "queue.set_song_key" else "tempo_percent"
@@ -51082,8 +51122,25 @@ class KaraokeApp(QWidget):
             except Exception as exc:
                 return remember(False, f"failed: {exc}")
             return remember(ok, code)
+        if action == "queue.set_lock" and not isinstance(args.get("locked"), bool):
+            return remember(False, "bad_locked")
         if mode == "dry_run":
             return remember(True, f"dry_run: would {action}")
+        if action in ("queue.skip_song", "queue.mark_top", "queue.set_lock", "queue.clear", "queue.undo"):
+            try:
+                if action == "queue.skip_song":
+                    result = self.shell_queue_set_song_skipped(entry_id, args.get("skipped"))
+                elif action == "queue.mark_top":
+                    result = self.shell_queue_mark_top(singer_id)
+                elif action == "queue.set_lock":
+                    result = self.shell_queue_set_lock(args.get("locked"))
+                elif action == "queue.clear":
+                    result = self.shell_queue_clear()
+                else:
+                    result = self.shell_queue_undo()
+            except Exception as exc:
+                return remember(False, f"failed: {exc}")
+            return remember(result in ("changed", "no_change"), result)
         try:
             if action == "queue.move_singer":
                 result = self.shell_queue_move_singer(singer_id, where, args.get("position"))
@@ -51220,6 +51277,15 @@ class KaraokeApp(QWidget):
         except Exception:
             pass
         return out
+
+    def _shell_queue_state(self) -> dict:
+        """What the remote's toolbar needs: rotation mode, the lock, and what Undo would undo ("" = nothing)."""
+        try:
+            stack = getattr(self, "_undo_stack", None) or []
+            return {"rotation_mode": bool(self._is_rotation_mode()), "locked": bool(self._is_rotation_locked()),
+                    "undo": str(stack[-1].get("name", "Change")) if stack else ""}
+        except Exception:
+            return {"rotation_mode": False, "locked": False, "undo": ""}
 
     def _shell_queue_summary(self) -> list:
         """Compact queue for the shell's rotation list and edit targets (ids, names, titles, flags)."""
@@ -55289,7 +55355,6 @@ class KaraokeApp(QWidget):
     def clear_queue_with_confirmation(self):
         if not self.queue:
             return
-        remote_ids = self._queue_remote_request_ids()
         message = "This will remove all songs from the local queue while keeping singers in the rotation."
         if self.is_network_configured():
             message += "\n\nIt will also clear the server queue/public rotation so stale requests do not reappear."
@@ -55303,6 +55368,10 @@ class KaraokeApp(QWidget):
         )
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
+        self._perform_clear_queue()
+
+    def _perform_clear_queue(self):
+        remote_ids = self._queue_remote_request_ids()
         undo = KaraokeApp._begin_undoable_action(self, "Clear Rotation")
         if self.is_network_configured():
             try:

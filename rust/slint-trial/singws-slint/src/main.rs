@@ -49,6 +49,24 @@ fn apply_control(app: &App, c: &control::Control) {
     app.set_c_status(v.status.into()); app.set_c_enabled(v.enabled); app.set_c_login_error(v.login_error.into());
     app.set_c_now(v.now.into()); app.set_c_clock(v.clock.into()); app.set_c_playing(v.playing); app.set_c_result(v.result_text.into()); app.set_c_result_kind(v.result_kind.into());
     app.set_c_logged_in(v.logged_in);
+    app.set_q_rotation(v.rotation_mode); app.set_q_locked(v.locked); app.set_q_undo(v.undo.as_str().into());
+    // rebuilt only when the list itself changes: playback ticks arrive every second
+    thread_local!(static SHOWN: RefCell<String> = RefCell::new(String::new()));
+    let queue = v.queue.to_string();
+    if SHOWN.with(|s| *s.borrow() != queue) {
+        let t = |x: &serde_json::Value, k: &str| x[k].as_str().unwrap_or("").to_string();
+        let b = |x: &serde_json::Value, k: &str| x[k].as_bool().unwrap_or(false);
+        let rows: Vec<QSinger> = v.queue.as_array().map(|a| a.iter().enumerate().map(|(i, q)| QSinger {
+            id: t(q, "singer_id").into(), number: format!("{}.", i + 1).into(), name: t(q, "name").into(), skipped: b(q, "skipped"), marker: b(q, "marker"),
+            songs: ModelRc::new(VecModel::from(q["songs"].as_array().map(|s| s.iter().map(|y| {
+                let (artist, title) = (t(y, "artist"), t(y, "title"));
+                QSong { id: t(y, "entry_id").into(), label: if artist.is_empty() { title.clone() } else { format!("{artist} \u{2022} {title}") }.into(), title: title.into(), skipped: b(y, "skipped") }
+            }).collect::<Vec<_>>()).unwrap_or_default())),
+        }).collect()).unwrap_or_default();
+        app.set_q_singers(ModelRc::new(VecModel::from(rows)));
+        app.set_q_sure("".into());
+        SHOWN.with(|s| *s.borrow_mut() = queue);
+    }
 }
 
 static LIB_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -73,9 +91,32 @@ fn apply_library(app: &App, dir: &str, q: &str) {
     show_library(app, panels::library_view(&panels::db_path(dir), q));
 }
 
+static REP_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The Replace search: like the Library tab's, on a worker thread, with a late older answer dropped.
+fn search_replacement(app: &App, dir: &str, q: &str) {
+    use std::sync::atomic::Ordering;
+    let generation = REP_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let (weak, db, q) = (app.as_weak(), panels::db_path(dir), q.to_string());
+    std::thread::spawn(move || {
+        let l = panels::library_view(&db, &q);
+        let _ = slint::invoke_from_event_loop(move || {
+            if REP_GENERATION.load(Ordering::SeqCst) != generation { return; }
+            if let Some(a) = weak.upgrade() {
+                a.set_q_found_status(l.status.into());
+                a.set_q_found(lib_items(&l.rows));
+            }
+        });
+    });
+}
+
+fn lib_items(rows: &[panels::LibRow]) -> ModelRc<LibItem> {
+    ModelRc::new(VecModel::from(rows.iter().map(|r| LibItem { id: r.id as i32, artist: r.artist.as_str().into(), title: r.title.as_str().into(), left: r.left.as_str().into(), right: r.right.as_str().into() }).collect::<Vec<_>>()))
+}
+
 fn show_library(app: &App, l: panels::LibraryData) {
     app.set_lib_status(l.status.into());
-    app.set_lib_rows(ModelRc::new(VecModel::from(l.rows.iter().map(|r| LibItem { id: r.id as i32, artist: r.artist.as_str().into(), title: r.title.as_str().into(), left: r.left.as_str().into(), right: r.right.as_str().into() }).collect::<Vec<_>>())));
+    app.set_lib_rows(lib_items(&l.rows));
 }
 
 fn apply(app: &App, dir: &str, ui: &mut Ui) {
@@ -159,9 +200,15 @@ fn main() {
       }); }
     { let (w, c) = (app.as_weak(), ctl.clone()); app.on_c_disconnect(move || { c.borrow_mut().disconnect(); if let Some(a) = w.upgrade() { apply_control(&a, &c.borrow()); } }); }
     { let (w, c) = (app.as_weak(), ctl.clone()); app.on_c_send(move |label, cmd| { c.borrow().send(&label, &cmd); if let Some(a) = w.upgrade() { apply_control(&a, &c.borrow()); } }); }
-    { let (w, c, u) = (app.as_weak(), ctl.clone(), ui.clone()); app.on_c_changed(move || { if let Some(a) = w.upgrade() { apply_control(&a, &c.borrow()); apply_chat(&a, &u.borrow(), &c.borrow()); } }); }
+    { let (w, c, u) = (app.as_weak(), ctl.clone(), ui.clone()); app.on_c_changed(move || { if let Some(a) = w.upgrade() { c.borrow().refresh_if_asked(); apply_control(&a, &c.borrow()); apply_chat(&a, &u.borrow(), &c.borrow()); } }); }
     apply_chat(&app, &ui.borrow(), &ctl.borrow());
     hook!(on_mus_search, music_query);
+    { let (w, c) = (app.as_weak(), ctl.clone());
+      app.on_q_send(move |label, cmd, id, text, num| {
+          c.borrow().send_queue(&label, &cmd, &control::queue_args(&cmd, &id, &text, num));
+          if let Some(a) = w.upgrade() { apply_control(&a, &c.borrow()); } }); }
+    { let (w, d) = (app.as_weak(), dir.clone());
+      app.on_q_search(move |t| { if let Some(a) = w.upgrade() { search_replacement(&a, &d, &t); } }); }
     { let (w, c, u) = (app.as_weak(), ctl.clone(), ui.clone());
       app.on_chat_set_tab(move |t| { { let mut u = u.borrow_mut(); u.chat_tab = t; u.chat_sure = false; } if let Some(a) = w.upgrade() { apply_chat(&a, &u.borrow(), &c.borrow()); } }); }
     { let (w, c, u) = (app.as_weak(), ctl.clone(), ui.clone());

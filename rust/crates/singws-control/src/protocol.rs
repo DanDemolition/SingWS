@@ -113,8 +113,18 @@ pub fn validate_command(command: &str, args: &Value) -> Result<(), String> {
         "queue.noop" => Ok(()),
         "queue.move_singer" => {
             need(text(args, "singer_id").is_some(), "singer_id is required")?;
+            if args.get("direction").and_then(Value::as_str) == Some("position") {
+                return need(args.get("position").and_then(Value::as_u64).is_some_and(|p| p >= 1), "position must be a whole number, 1 or more");
+            }
             need(args.get("direction").and_then(Value::as_str).is_some_and(|d| DIRECTIONS.contains(&d)), "direction must be up, down, top or bottom")
         }
+        "queue.skip_song" => {
+            need(text(args, "entry_id").is_some(), "entry_id is required")?;
+            need(args.get("skipped").is_some_and(Value::is_boolean), "skipped must be true or false")
+        }
+        "queue.mark_top" => need(text(args, "singer_id").is_some(), "singer_id is required"),
+        "queue.set_lock" => need(args.get("locked").is_some_and(Value::is_boolean), "locked must be true or false"),
+        "queue.clear" | "queue.undo" => Ok(()),
         "queue.move_song" => {
             need(text(args, "entry_id").is_some(), "entry_id is required")?;
             need(args.get("direction").and_then(Value::as_str).is_some_and(|d| DIRECTIONS.contains(&d)), "direction must be up, down, top or bottom")
@@ -257,6 +267,10 @@ pub struct SingerRow {
 pub struct QueueMsg {
     pub queue_sig: String,
     pub singers: Vec<SingerRow>,
+    pub rotation_mode: bool,
+    pub locked: bool,
+    /// What Undo would undo; empty when there is nothing.
+    pub undo: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -352,7 +366,7 @@ pub fn parse_incoming(text: &str) -> Incoming {
                         .collect()
                 })
                 .unwrap_or_default();
-            Incoming::Queue(QueueMsg { queue_sig: s(&v, "queue_sig"), singers })
+            Incoming::Queue(QueueMsg { queue_sig: s(&v, "queue_sig"), singers, rotation_mode: b(&v, "rotation_mode"), locked: b(&v, "locked"), undo: s(&v, "undo") })
         }
         "playback_tick" => Incoming::Tick {
             position: f(&v, "position_seconds"),
