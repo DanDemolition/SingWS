@@ -3,7 +3,7 @@ SingWS Intel test kit
 
 After installing an update (and after every show), on the Intel Mac:
 
-  1. bash run_intel_checks.sh 1.0.5.7        (use the version you just installed)
+  1. bash run_intel_checks.sh 1.0.5.8        (use the version you just installed)
      It checks the installed app, runs its bundled Rust programs on small known cases
      (it does NOT play anything, sign in to KaraFun or touch your queue), reads the
      saved settings and the newest log, and prints PASS / WARN / FAIL lines and a
@@ -13,7 +13,7 @@ After installing an update (and after every show), on the Intel Mac:
        - First run right after installing, BEFORE opening SingWS, the settings and log
          parts will WARN: that is normal.
 
-  2. Open SingWS, run bash run_intel_checks.sh 1.0.5.7 again. Section 4 and 5 should be green.
+  2. Open SingWS, run bash run_intel_checks.sh 1.0.5.8 again. Section 4 and 5 should be green.
 
   3. During the show, do the hand checks printed at the end of the report (section 6).
 
@@ -60,3 +60,9 @@ Comparing the Rust library scan (once, NOT before or during a show: the scan is 
 
 New in the 1.0.5.7 kit (2026-12-28, a test build, not published): the log records how long each part of startup takes
 ([STARTUP-PHASE] lines), and the check no longer warns when a show ran past midnight. Just open SingWS once and send the zip.
+
+New in the 1.0.5.8 kit (2026-12-28, a test build, not published):
+  - The Rust library scan is now ON (its result is used; the app's own scan runs if it fails). After your first rescan, check the song
+    count looks right. It can use a few GB of memory on a large library, so do not rescan during a show.
+  - A quick library update after changes takes seconds instead of about a minute.
+  - The comparison above is still worth doing once: it checks the Rust scan against the app's own on your real library.

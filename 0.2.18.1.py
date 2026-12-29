@@ -22,7 +22,7 @@ from pathlib import Path
 sys.setswitchinterval(0.001)
 
 _GST_RUNTIME_DEBUG = {}
-APP_VERSION = "1.0.5.7"
+APP_VERSION = "1.0.5.8"
 PROCESS_STARTUP_UTC = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 PROCESS_SESSION_UUID = str(uuid.uuid4())
 PROCESSING_NOTIFICATION_TIMEOUT_MS = 15000
@@ -4538,6 +4538,13 @@ def _migrate_rust_evidence_defaults(settings) -> bool:
             settings["karafun_web_engine"] = "rust"
         settings["karafun_web_engine_rust_default_migrated"] = True
         changed = True
+    # One time (2026-12-28, operator: "switch it on"): the Rust library scan's result is now used, with the app's own scan if it fails. Saved profiles persisted
+    # "shadow". "python" is never changed, and "shadow" chosen again afterwards stays.
+    if not bool(settings.get("scan_engine_rust_default_migrated", False)):
+        if str(settings.get("scan_engine", "shadow") or "shadow").strip().lower() == "shadow":
+            settings["scan_engine"] = "rust"
+        settings["scan_engine_rust_default_migrated"] = True
+        changed = True
     # One time (2026-11-28, operator: "make sure all the gates and shadows are on by default"): the Rust song-end drives and the Mac keep-awake shim were opt-in; saved profiles
     # persisted False. In every drive Python keeps the last word (a difference is logged and Python's answer is used), and the keep-awake falls back to PyObjC, so switching them on
     # cannot change what a show does. A profile can turn any of them off again afterwards and the choice is kept.
@@ -4663,10 +4670,10 @@ DEFAULTS = {
     # Stage A5 shadow: at each point where play_next_file commits to a start route (external KaraFun, refusal, ZIP preparation, mp4, mp3, MP3+G, CDG+MP3) compare it with
     # the Rust singws-start rules and LOG disagreements only; the app's own route is always used and nothing extra is read from disk.
     "start_shadow": True,
-    # Library-scan shadow: "python" (nothing extra runs) or "shadow" (DEFAULT; after a FULL library scan, a separate low-priority process re-scans the
-    # same roots with the Rust scan into a scratch song index and LOGS differences as [SCAN-SHADOW]; the app's own scan is always the one used).
-    # "rust" is accepted but NOT wired: it behaves as "python". Read from the settings snapshot each scan; needs the singws-scan-cli helper.
-    "scan_engine": "shadow",                 # "shadow": app scan, Rust compared after; "rust": Rust scan is used, app scan if it fails; "python": no Rust (scan_shadow.py)
+    # Library scan: "rust" (DEFAULT) uses the Rust helper's result, and the app's own scan if the helper is missing or fails. "shadow": the app's scan is
+    # used and the Rust one only compared and logged ([SCAN-SHADOW]). "python": no Rust. Read from the settings snapshot each scan.
+    "scan_engine": "rust",                   # see scan_shadow.py
+    "scan_engine_rust_default_migrated": False,  # one-time: a saved scan_engine "shadow" (the old default) was switched to "rust" once
     # Stage E shadow, DEFAULT ON (operator, 2026-11-05; it was opt-in at first because it sits near live playback, AGENTS rule 9): at a native karaoke song's end the app notes the song position at
     # which it starts the background music, and a separate low-priority process (the Rust song-end model, singws-songend) is driven through an idealised run of the same song; [SONGEND-SHADOW]
     # logs ONLY a difference (more than 1.5 s or another reason; song lengths and numbers only, never names). The app's own decision is always the one acted on.

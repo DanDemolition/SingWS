@@ -1,5 +1,7 @@
 # SingWS handoff
 
+**2026-12-28 (1.0.5.8, built, NOT released).** The Rust library scan is ON (`scan_engine` "rust"; a saved "shadow" moves once; the app's own scan runs if the helper fails). Quick library update no longer walks the whole song list per changed folder (69 s to 4.4 s on a 133k synthetic library, both scans, identical results). Tried on this Mac with 1.0.5.7: auto-play next into a KaraFun song, and a phone request for a missing song through a local stand-in server. Not yet run on the Intel library: watch the song count after the first rescan; the helper peaked around 2.5 GB.
+
 **2026-12-28 (1.0.5.7, built, NOT released).** `[STARTUP-PHASE]` timing lines (the Intel launch freeze, 2.4-5.3 s on 2026-12-27, has no stall dumps to explain it); the Intel check reads the pre-midnight log; `compare_scan.sh` in the kit (the scan shadow skips libraries over 20,000 tracks).
 
 **2026-12-27 (1.0.5.6).** 1.0.5.5 plus: a chat GIF opens through `/usr/bin/open` so the window does not wait (6.8 s freeze at the 2026-12-24 Intel show, which was otherwise clean). The Rust library scan is still `shadow`: no scan has been compared on the Intel Mac.
