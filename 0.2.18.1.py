@@ -14418,18 +14418,28 @@ def _build_library_scan_result(
                     f"• {elapsed:.1f}s"
                 )
 
-        def _remove_tracks_under(directory: str):
-            dn = _scanned_library_path_key(directory)
+        # Both removals below look each song up once. Going through the whole song list once per folder took a minute after a few
+        # hundred changed folders on a 133k-track library.
+        removed_keys = {_scanned_library_path_key(d) for d in removed_dirs}
+        if removed_keys:
             for path in list(tracks_by_path.keys()):
                 try:
-                    pn = _scanned_library_path_key(path)
-                    if pn.startswith(dn + os.sep):
-                        tracks_by_path.pop(path, None)
+                    child = _scanned_library_path_key(path)
+                    parent = os.path.dirname(child)
+                    while parent != child:
+                        if parent in removed_keys:
+                            tracks_by_path.pop(path, None)
+                            break
+                        child, parent = parent, os.path.dirname(parent)
                 except Exception:
                     pass
 
-        for directory in sorted(removed_dirs, key=len, reverse=True):
-            _remove_tracks_under(directory)
+        under_root_by_dir = {}
+        for path in under_root_paths:
+            try:
+                under_root_by_dir.setdefault(_normalize_scanned_library_path(os.path.dirname(path)), []).append(path)
+            except Exception:
+                pass
 
         scanned_dirs = set()
 
@@ -14502,12 +14512,9 @@ def _build_library_scan_result(
                     )
                     last_ui = now
 
-            for path in list(under_root_paths):
-                try:
-                    if _normalize_scanned_library_path(os.path.dirname(path)) == directory and path not in current_files:
-                        tracks_by_path.pop(path, None)
-                except Exception:
-                    pass
+            for path in under_root_by_dir.get(directory, ()):
+                if path not in current_files:
+                    tracks_by_path.pop(path, None)
 
         for directory in sorted(changed_dirs):
             _scan_directory_files(directory, recursive=False)

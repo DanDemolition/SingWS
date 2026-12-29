@@ -46,6 +46,25 @@ class LibraryScanWorkerTests(unittest.TestCase):
             self.assertEqual(result["cdg_count"], 1)
             self.assertTrue(result["reindex_needed"])
 
+    def test_quick_update_drops_removed_folders_and_files_but_not_their_neighbours(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            names = ["Disc/A - One - D1.zip", "Disc/Sub/B - Two - D2.zip", "Disc 2/C - Three - D3.zip", "Keep/D - Four - D4.zip", "Keep/E - Five - D5.zip"]
+            for name in names:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_bytes(b"zip")
+            settings = {"filename_format": "artist-title-disc"}
+            full = self.singws._build_library_scan_result([str(root)], False, [], settings)
+            shutil.rmtree(root / "Disc")          # "Disc 2" shares the prefix and must survive
+            (root / "Keep/E - Five - D5.zip").unlink()
+
+            quick = self.singws._build_library_scan_result(
+                [str(root)], True, full["tracks"], dict(settings, karaoke_scan_dir_sigs=full["dir_sigs"]))
+
+            self.assertEqual(sorted(pathlib.Path(t["path"]).name for t in quick["tracks"]), ["C - Three - D3.zip", "D - Four - D4.zip"])
+            self.assertEqual(quick["removed_count"], 3)
+
     def test_scan_ignores_all_hidden_dotfiles_and_purges_old_entries(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)

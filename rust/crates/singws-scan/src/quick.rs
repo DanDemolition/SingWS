@@ -233,22 +233,28 @@ pub(crate) fn quick_scan(c: &Ctx) -> R<Out> {
         }
     }
 
-    let mut by_len: Vec<String> = removed_dirs.iter().cloned().collect();
-    by_len.sort_by(|a, b| b.chars().count().cmp(&a.chars().count()));
-    for directory in &by_len {
-        let dn = scanned_key(directory, env)?;
+    // Both removals look each song up once: once per folder over the whole list took a minute on a 133k-track library.
+    let mut removed_keys: HashSet<String> = HashSet::new();
+    for directory in &removed_dirs {
+        removed_keys.insert(scanned_key(directory, env)?);
+    }
+    if !removed_keys.is_empty() {
         for path in tracks_by_path.keys() {
-            let pn = scanned_key(&path, env)?;
-            if pn.starts_with(&format!("{dn}/")) {
+            let key = scanned_key(&path, env)?;
+            if key.match_indices('/').any(|(i, _)| removed_keys.contains(if i == 0 { "/" } else { &key[..i] })) {
                 tracks_by_path.remove(&path);
             }
         }
+    }
+    let mut under_root_by_dir: HashMap<String, Vec<String>> = HashMap::new();
+    for p in &under_root_paths {
+        under_root_by_dir.entry(normalize_scanned_path(&dirname(p), env)?).or_default().push(p.clone());
     }
 
     let mut st = Walk {
         c,
         known_dirs: &known_dirs,
-        under_root_paths: &under_root_paths,
+        under_root_by_dir: &under_root_by_dir,
         tracks_by_path,
         dir_sigs,
         scanned_dirs: HashSet::new(),
@@ -314,7 +320,7 @@ pub(crate) fn quick_scan(c: &Ctx) -> R<Out> {
 struct Walk<'a> {
     c: &'a Ctx<'a>,
     known_dirs: &'a HashSet<String>,
-    under_root_paths: &'a BTreeSet<String>,
+    under_root_by_dir: &'a HashMap<String, Vec<String>>,
     tracks_by_path: OrdMap,
     dir_sigs: Map<String, Value>,
     scanned_dirs: HashSet<String>,
@@ -392,9 +398,9 @@ impl Walk<'_> {
                 self.changed_paths.insert(full_path);
             }
         }
-        for p in self.under_root_paths.clone() {
-            if normalize_scanned_path(&dirname(&p), env)? == directory && !current_files.contains(&p) {
-                self.tracks_by_path.remove(&p);
+        for p in self.under_root_by_dir.get(&directory).into_iter().flatten() {
+            if !current_files.contains(p) {
+                self.tracks_by_path.remove(p);
             }
         }
         Ok(())
