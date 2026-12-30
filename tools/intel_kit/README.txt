@@ -67,6 +67,6 @@ New in the 1.0.5.8 kit (2026-12-28, a test build, not published):
   - A quick library update after changes takes seconds instead of about a minute.
   - The comparison above is still worth doing once: it checks the Rust scan against the app's own on your real library.
 
-New in the 1.0.5.9 kit (2026-12-29, a test build, not published): the app accepts more queue commands from the new window still being
+New in the 1.0.5.9 kit (2026-12-29, the published release): the app accepts more queue commands from the new window still being
 built (drag to reorder, top of rotation, skip a song, lock, clear, undo). Your normal window looks and works as before. Just check that
 Clear Queue and undo still behave, then use it at a show as usual.
