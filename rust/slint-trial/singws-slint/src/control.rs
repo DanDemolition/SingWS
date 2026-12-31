@@ -41,6 +41,13 @@ fn save(url: &str, user: &str) {
     let _ = std::fs::write(path, json!({"url": url, "user": user}).to_string());
 }
 
+/// `history.edit_song` (with a song key) or `history.add_song` (without).
+pub fn history_args(singer: &str, song: &str, [artist, title, disc, kind]: [&str; 4], key: i32, tempo: i32) -> Value {
+    let mut v = json!({"singer_key": singer, "artist": artist, "title": title, "disc_id": disc, "song_type": kind, "key": key, "tempo_percent": tempo});
+    if !song.is_empty() { v["song_key"] = json!(song); }
+    v
+}
+
 fn clock(s: f64) -> String { let t = s.max(0.0) as i64; format!("{}:{:02}", t / 60, t % 60) }
 
 pub fn flatten(v: &Value) -> ControlView {
@@ -194,6 +201,9 @@ mod tests {
         assert_eq!((v.now.as_str(), v.clock.as_str(), v.playing), ("Ann — Radio", "1:05 / 3:20   Key +2   Tempo 100%", true));
         assert_eq!(flatten(&json!({})).now, "Nobody is singing");
         assert_eq!((v.seek, v.duration), (0.325, 200.0));
+        for (cmd, song) in [("history.edit_song", "k"), ("history.add_song", "")] {
+            singws_control::protocol::validate_command(cmd, &super::history_args("ann", song, ["A", "T", "D", "CDG"], -2, 104)).unwrap();
+        }
         assert_eq!((flatten(&json!({})).seek, flatten(&json!({})).volume), (0.0, 1.0));
         for (cmd, args) in [("seek_to", json!({"seconds": 65.0})), ("set_karaoke_volume", json!({"value": 0.5})), ("key_up", json!({})), ("key_down", json!({})), ("tempo_up", json!({})), ("tempo_down", json!({}))] {
             singws_control::protocol::validate_command(cmd, &args).unwrap();

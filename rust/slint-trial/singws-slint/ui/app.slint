@@ -199,6 +199,10 @@ export component App inherits Window {
     in property <string> h-status; in property <string> h-name; in property <string> h-summary; in property <string> h-meta;
     in property <[HistItem]> h-singers; in property <[HistItem]> h-songs;
     callback h-search(string); callback h-pick(string); callback h-song-search(string);
+    // the Add / Edit song-history form (h-ed-song is "" for a new song)
+    in-out property <bool> h-ed-open; in-out property <string> h-ed-singer; in-out property <string> h-ed-song;
+    in-out property <string> h-artist; in-out property <string> h-title; in-out property <string> h-disc; in-out property <string> h-type; in-out property <int> h-key; in-out property <int> h-tempo: 100;
+    callback h-edit(string); callback h-save();
     in property <string> set-status; in property <[SettingItem]> set-rows;
     callback set-search(string);
     in property <bool> st-all-passed; in property <[DiagItem]> st-diag;
@@ -520,7 +524,7 @@ export component App inherits Window {
 
         if root.tab == 4 : VerticalLayout {
             spacing: 10px;
-            PageTitle { text: "SINGER HISTORY (read-only)"; }
+            PageTitle { text: "SINGER HISTORY"; }
             HorizontalLayout {
                 spacing: 12px;
                 VerticalLayout {
@@ -538,7 +542,7 @@ export component App inherits Window {
                                     Text { text: s.title; color: #ffffff; font-size: 14px; font-weight: 600; overflow: elide; }
                                     Text { text: s.detail; color: Theme.text-row; font-size: 12px; overflow: elide; }
                                 }
-                                TouchArea { enabled: s.selectable; clicked => { root.h-pick(s.key); } }
+                                TouchArea { enabled: s.selectable; clicked => { root.h-ed-open = false; root.h-pick(s.key); } }
                             }
                         }
                     }
@@ -547,6 +551,29 @@ export component App inherits Window {
                     horizontal-stretch: 3; spacing: 6px;
                     Text { text: h-name; color: Theme.text; font-size: 15px; font-weight: 600; }
                     Text { text: h-summary; color: Theme.text-row; font-size: 12px; wrap: word-wrap; }
+                    HorizontalLayout { alignment: start; Btn { label: "Add song"; enabled: c-enabled; clicked => { root.h-edit(""); } } }
+                    if h-ed-open : VerticalLayout {
+                        spacing: 6px; vertical-stretch: 0;
+                        Text { text: h-ed-song == "" ? "ADD SONG" : "EDIT SONG"; color: Theme.label; font-size: 10px; letter-spacing: 1.2px; }
+                        SearchBox { placeholder: "Artist"; text: root.h-artist; edited(t) => { root.h-artist = t; } }
+                        SearchBox { placeholder: "Title"; text: root.h-title; edited(t) => { root.h-title = t; } }
+                        SearchBox { placeholder: "Disc ID"; text: root.h-disc; edited(t) => { root.h-disc = t; } }
+                        SearchBox { placeholder: "Type (CDG, MP4…)"; text: root.h-type; edited(t) => { root.h-type = t; } }
+                        HorizontalLayout {
+                            spacing: 6px; alignment: start;
+                            Text { text: "Key " + (h-key > 0 ? "+" : "") + h-key; color: Theme.text; width: 70px; vertical-alignment: center; }
+                            Btn { label: "Key −"; clicked => { root.h-key = max(-24, root.h-key - 1); } }
+                            Btn { label: "Key +"; clicked => { root.h-key = min(24, root.h-key + 1); } }
+                            Text { text: "Tempo " + h-tempo + "%"; color: Theme.text; width: 90px; vertical-alignment: center; }
+                            Btn { label: "Tempo −"; clicked => { root.h-tempo = max(50, root.h-tempo - 1); } }
+                            Btn { label: "Tempo +"; clicked => { root.h-tempo = min(200, root.h-tempo + 1); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px; alignment: start;
+                            Btn { label: "Save"; tone: Theme.accent; enabled: c-enabled && h-title != ""; clicked => { root.h-save(); } }
+                            Btn { label: "Cancel"; clicked => { root.h-ed-open = false; } }
+                        }
+                    }
                     SearchBox { placeholder: "Search this singer's songs"; edited(t) => { root.h-song-search(t); } }
                     Text { text: h-meta; color: Theme.text-dim; font-size: 12px; }
                     ScrollView {
@@ -555,11 +582,13 @@ export component App inherits Window {
                             for s in h-songs : Rectangle {
                                 height: sc.preferred-height; border-radius: 6px; background: Theme.row;
                                 accessible-role: list-item; accessible-label: s.title + " " + s.detail;
+                                accessible-action-default => { if (c-enabled && s.key != "") { root.h-edit(s.key); } }
                                 sc := VerticalLayout {
                                     padding: 8px;
                                     Text { text: s.title; color: #ffffff; font-size: 13px; font-weight: 600; }
                                     if s.detail != "" : Text { text: s.detail; color: Theme.text-row; font-size: 12px; wrap: word-wrap; }
                                 }
+                                TouchArea { enabled: c-enabled && s.key != ""; clicked => { root.h-edit(s.key); } }
                             }
                         }
                     }

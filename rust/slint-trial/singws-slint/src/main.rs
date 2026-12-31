@@ -213,6 +213,31 @@ fn main() {
     { let (w, c, u) = (app.as_weak(), ctl.clone(), ui.clone()); app.on_c_changed(move || { if let Some(a) = w.upgrade() { c.borrow().refresh_if_asked(); apply_control(&a, &c.borrow()); apply_chat(&a, &u.borrow(), &c.borrow()); } }); }
     apply_chat(&app, &ui.borrow(), &ctl.borrow());
     hook!(on_mus_search, music_query);
+    // singer history: fill the form from the saved file, save through the app's own routine
+    { let (w, u) = (app.as_weak(), ui.clone());
+      app.on_h_edit(move |song| {
+          let Some(a) = w.upgrade() else { return };
+          let mut u = u.borrow_mut();
+          let singer = u.selected.clone();
+          if singer.is_empty() { return; }
+          let fields = if song.is_empty() { String::new() } else { u.hist.as_mut().map(|h| h.song_fields(&singer, &song)).unwrap_or_default() };
+          if !song.is_empty() && fields.is_empty() { return; }
+          let f: serde_json::Value = serde_json::from_str(&fields).unwrap_or_default();
+          let t = |k: &str| SharedString::from(f[k].as_str().unwrap_or(""));
+          a.set_h_artist(t("artist")); a.set_h_title(t("title")); a.set_h_disc(t("disc_id")); a.set_h_type(t("song_type"));
+          a.set_h_key(f["key"].as_i64().unwrap_or(0) as i32); a.set_h_tempo(f["tempo_percent"].as_i64().unwrap_or(100) as i32);
+          a.set_h_ed_singer(singer.as_str().into()); a.set_h_ed_song(song); a.set_h_ed_open(true);
+      }); }
+    { let (w, c) = (app.as_weak(), ctl.clone());
+      app.on_h_save(move || {
+          let Some(a) = w.upgrade() else { return };
+          let song = a.get_h_ed_song().to_string();
+          let (command, label) = if song.is_empty() { ("history.add_song", "Add to history") } else { ("history.edit_song", "Save song") };
+          let args = control::history_args(&a.get_h_ed_singer(), &song, [&a.get_h_artist(), &a.get_h_title(), &a.get_h_disc(), &a.get_h_type()], a.get_h_key(), a.get_h_tempo());
+          c.borrow().send_args(label, command, &args);
+          a.set_h_ed_open(false);
+          apply_control(&a, &c.borrow());
+      }); }
     { let (w, c) = (app.as_weak(), ctl.clone());
       app.on_q_send(move |label, cmd, id, text, num| {
           c.borrow().send_queue(&label, &cmd, &control::queue_args(&cmd, &id, &text, num));
