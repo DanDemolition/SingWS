@@ -93,6 +93,8 @@ pub fn humanize(message: &str) -> (String, &'static str) {
         "waitlist_edited" => ("Request updated (its place on the waitlist is unchanged)".into(), "ok"),
         "bad_waitlist_value" => ("That request edit is not valid (singer and title are required; key -12 to 12, tempo -30 to 30)".into(), "warn"),
         "history_song_saved" => ("Singer history saved (a backup was written first)".into(), "ok"),
+        "history_song_deleted" => ("Song deleted from the singer history (a backup was written first)".into(), "ok"),
+        "history_no_match" => ("That history song does not match a song in the library".into(), "warn"),
         "bad_history_key" | "bad_history_value" => ("That history edit is not valid".into(), "warn"),
         "unknown_history_singer" => ("That singer is no longer in the history".into(), "warn"),
         "unknown_history_song" => ("That song is no longer in the singer's history".into(), "warn"),

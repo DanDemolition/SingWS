@@ -185,6 +185,11 @@ pub fn validate_command(command: &str, args: &Value) -> Result<(), String> {
             need(whole(args, "key", -12, 12), "key must be a whole number from -12 to 12")?;
             need(whole(args, "tempo", -30, 30), "tempo must be a whole number from -30 to 30")
         }
+        "history.delete_song" | "history.queue_song" => {
+            need(line(args, "singer_key", 200, true), "singer_key is required")?;
+            need(line(args, "song_key", 400, true), "song_key is required")?;
+            need(command == "history.delete_song" || line(args, "singer", 60, true), "singer must be a name of 1-60 characters with no control characters")
+        }
         "history.edit_song" | "history.add_song" => {
             need(line(args, "singer_key", 200, true), "singer_key is required")?;
             if command == "history.edit_song" {
@@ -563,6 +568,8 @@ mod tests {
             ("history.edit_song", json!({"singer_key": "ann", "song_key": "k", "artist": "", "title": "T", "disc_id": "", "song_type": "", "key": 25, "tempo_percent": 100})),
             ("history.edit_song", json!({"singer_key": "ann", "song_key": "k", "artist": "", "title": "T", "disc_id": "", "song_type": "", "key": 0, "tempo_percent": 49})),
             ("history.edit_song", json!({"singer_key": "ann", "song_key": "k", "artist": "", "title": "T", "disc_id": "x".repeat(41), "song_type": "", "key": 0, "tempo_percent": 100})),
+            ("history.queue_song", json!({"singer_key": "ann", "song_key": "k", "singer": " "})),
+            ("history.delete_song", json!({"singer_key": "ann"})),
             ("history.add_song", json!({"artist": "", "title": "T", "disc_id": "", "song_type": "", "key": 0, "tempo_percent": 100})),
             ("history.add_song", json!({"singer_key": "ann", "artist": "", "title": "T", "disc_id": "", "song_type": "", "key": 0, "tempo_percent": 201})),
             ("history.add_song", json!({"singer_key": "ann", "artist": "", "title": "T", "disc_id": "", "song_type": "ZIPZIPZIPZIP", "key": 0, "tempo_percent": 100})),
@@ -621,6 +628,8 @@ mod tests {
             ("waitlist.edit", json!({"request_id": 4, "singer": "Ann", "artist": "", "title": "Wonderwall", "key": -12, "tempo": 30})),
             ("waitlist.edit", json!({"request_id": 4, "singer": "x".repeat(60), "artist": "x".repeat(100), "title": "x".repeat(100), "key": 12, "tempo": -30})),
             ("history.edit_song", json!({"singer_key": "ann", "song_key": "oasis|wonderwall", "artist": "Oasis", "title": "Wonderwall", "disc_id": "SC123", "song_type": "cdg", "key": -24, "tempo_percent": 50})),
+            ("history.queue_song", json!({"singer_key": "ann", "song_key": "k", "singer": "Bo"})),
+            ("history.delete_song", json!({"singer_key": "ann", "song_key": "k"})),
             ("history.add_song", json!({"singer_key": "ann", "artist": "", "title": "T", "disc_id": "", "song_type": "", "key": 24, "tempo_percent": 200})),
             ("waitlist.remove", json!({"request_id": 1})),
             ("waitlist.add", json!({"request_id": 12})),

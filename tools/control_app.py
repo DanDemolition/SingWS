@@ -89,6 +89,8 @@ async def main():
     history_commits = []
     app.singer_history = {"singers": {"ann": {"name": "Ann", "songs": {"queen|radio ga ga": {"artist": "Queen", "title": "Radio Ga Ga", "disc_id": "SC1", "song_type": "CDG",
                                                                                       "last_key": 0, "last_tempo_percent": 100, "play_count": 2}}}}}
+    app._record_singer_history_song_tombstone = lambda *a: None
+    app._resolve_history_song_track = lambda song, name: None  # the stand-in has no song library, so "add to tonight" says no match
     app.karaoke_playing = False
     app._commit_singer_history_change = lambda reason="": history_commits.append(reason)
     app.toggle_karaoke_pause = lambda: played.append("pause")
@@ -165,7 +167,7 @@ async def main():
                  "shell_queue_set_singer_brand", "shell_queue_message_singer", "shell_queue_replace_song", "_set_singer_preference", "_clear_singer_preference",
                  "_singer_disc_priority_override", "_normalize_singer_pref_key", "clear_singer_brand_override", "_replace_queue_song_with_track",
                  "_build_queue_entry_from_track_choice", "_waiting_for_add_song_data_from_track",
-                 "shell_waitlist_change", "_waitlist_apply_edit", "_update_waiting_for_add_request", "shell_history_song", "_history_song_apply_edit", "_history_edit_backup",
+                 "shell_waitlist_change", "_waitlist_apply_edit", "_update_waiting_for_add_request", "shell_history_song", "shell_history_delete_or_queue", "_history_song_apply_edit", "_history_edit_backup",
                  "_normalize_history_song_key", "_waitlist_remove_request", "_waitlist_restore_request", "_waitlist_add_request", "_archive_waitlist_removed_tonight",
                  "_waiting_for_add_clearable_requests", "_waiting_for_add_request_id", "_waiting_for_add_order_key"):
         if hasattr(m.KaraokeApp, name):

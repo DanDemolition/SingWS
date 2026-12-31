@@ -213,6 +213,21 @@ fn main() {
     { let (w, c, u) = (app.as_weak(), ctl.clone(), ui.clone()); app.on_c_changed(move || { if let Some(a) = w.upgrade() { c.borrow().refresh_if_asked(); apply_control(&a, &c.borrow()); apply_chat(&a, &u.borrow(), &c.borrow()); } }); }
     apply_chat(&app, &ui.borrow(), &ctl.borrow());
     hook!(on_mus_search, music_query);
+    { let (w, c) = (app.as_weak(), ctl.clone());
+      app.on_h_queue(move || {
+          let Some(a) = w.upgrade() else { return };
+          let singer = a.get_h_singer_name().to_string();
+          c.borrow().send_args(&format!("Add to tonight for {singer}"), "history.queue_song", &serde_json::json!({"singer_key": a.get_h_ed_singer().to_string(), "song_key": a.get_h_ed_song().to_string(), "singer": singer}));
+          a.set_h_ed_open(false);
+          apply_control(&a, &c.borrow());
+      }); }
+    { let (w, c) = (app.as_weak(), ctl.clone());
+      app.on_h_delete(move || {
+          let Some(a) = w.upgrade() else { return };
+          c.borrow().send_args("Delete song", "history.delete_song", &serde_json::json!({"singer_key": a.get_h_ed_singer().to_string(), "song_key": a.get_h_ed_song().to_string()}));
+          a.set_h_ed_open(false); a.set_h_del_sure(false);
+          apply_control(&a, &c.borrow());
+      }); }
     // singer history: fill the form from the saved file, save through the app's own routine
     { let (w, u) = (app.as_weak(), ui.clone());
       app.on_h_edit(move |song| {
@@ -226,7 +241,7 @@ fn main() {
           let t = |k: &str| SharedString::from(f[k].as_str().unwrap_or(""));
           a.set_h_artist(t("artist")); a.set_h_title(t("title")); a.set_h_disc(t("disc_id")); a.set_h_type(t("song_type"));
           a.set_h_key(f["key"].as_i64().unwrap_or(0) as i32); a.set_h_tempo(f["tempo_percent"].as_i64().unwrap_or(100) as i32);
-          a.set_h_ed_singer(singer.as_str().into()); a.set_h_ed_song(song); a.set_h_ed_open(true);
+          a.set_h_ed_singer(singer.as_str().into()); a.set_h_ed_song(song); a.set_h_singer_name(a.get_h_name()); a.set_h_del_sure(false); a.set_h_ed_open(true);
       }); }
     { let (w, c) = (app.as_weak(), ctl.clone());
       app.on_h_save(move || {

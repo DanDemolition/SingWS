@@ -61,6 +61,6 @@ Stage 1 first: no command from the Slint window has ever been sent to the live a
 
 No dates. Stage 1 is the first real measurement; size the rest from how long it takes including your test. Stages 3-5 are limited by how often there is a show to prove them on, especially on the Intel Mac.
 
-2026-12-30: Singer history in the new window can add a song and edit one (click it). Uses the app's existing `history.add_song` / `history.edit_song`; tried on the practice stand-in. Delete and "queue from history" are still to do. The message bar once stayed blank after a save; not reproduced after a rebuild.
+2026-12-30: Singer history in the new window can add a song and edit one (click it). Uses the app's existing `history.add_song` / `history.edit_song`; tried on the practice stand-in. Delete (second click confirms) and "Add to tonight" followed (new `history.delete_song` / `history.queue_song`, so they need a new app build). The message bar once stayed blank after a save; not reproduced after a rebuild.
 
 Ticker trial (`rust/ticker-trial`): a borderless see-through Slint ticker showed the screen behind it and the operator found scrolling smooth on Apple Silicon. Not yet tried on a TV or the Intel Mac.

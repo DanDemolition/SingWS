@@ -38571,6 +38571,51 @@ class KaraokeApp(QWidget):
         self._commit_singer_history_change("history_song_edit" if song_key else "history_song_add")
         return True, "history_song_saved"
 
+    def shell_history_delete_or_queue(self, action: str, args: dict, *, dry_run: bool = False) -> tuple[bool, str]:
+        """`history.delete_song` (the Delete button: refused while karaoke plays, history backed up first) and `history.queue_song` (Add To Tonight, without its dialogs)."""
+        import unicodedata
+        singer_key, song_key = args.get("singer_key"), args.get("song_key")
+        if not isinstance(singer_key, str) or not singer_key or not isinstance(song_key, str) or not song_key:
+            return False, "bad_history_key"
+        deleting = action == "history.delete_song"
+        if deleting and bool(getattr(self, "karaoke_playing", False)):
+            return False, "playback_active"
+        record = (self.singer_history.get("singers", {}) or {}).get(singer_key)
+        if not isinstance(record, dict):
+            return False, "unknown_history_singer"
+        song = (record.get("songs", {}) or {}).get(song_key)
+        if not isinstance(song, dict):
+            return False, "unknown_history_song"
+        if deleting:
+            if dry_run:
+                return True, "dry_run: would delete from the singer history"
+            if not self._history_edit_backup("history_song_delete"):
+                return False, "backup_failed"
+            KaraokeApp._history_song_apply_delete(self, singer_key, song_key)
+            return True, "history_song_deleted"
+        name = args.get("singer")
+        name = name.strip() if isinstance(name, str) else ""
+        if not name or len(name) > 60 or any(unicodedata.category(c) == "Cc" for c in name):
+            return False, "bad_singer"
+        track = self._resolve_history_song_track(song, name)
+        if not isinstance(track, dict):
+            return False, "history_no_match"
+        try:
+            key, tempo = int(song.get("last_key") or 0), int(song.get("last_tempo_percent") or 100)
+        except (TypeError, ValueError):
+            key, tempo = 0, 100
+        return KaraokeApp._shell_queue_add_track(self, name, track, key, tempo, on_disk=self._karafun_track_from_history_song(song) is None, dry_run=dry_run)
+
+    def _history_song_apply_delete(self, singer_key: str, song_key: str) -> None:
+        """Remove one song from a singer's history, leaving the tombstone that stops a sync bringing it back."""
+        record = self.singer_history["singers"][singer_key]
+        songs = record.get("songs", {})
+        self._record_singer_history_song_tombstone(singer_key, song_key, songs.get(song_key, {}))
+        songs.pop(song_key, None)
+        record["unique_song_count"] = len(songs)
+        record["updated_at"] = int(time.time())
+        self._commit_singer_history_change("history_song_delete")
+
     def _edit_history_song_dialog(self, singer_key: str, song_key: str | None = None):
         record = self.singer_history.get("singers", {}).get(singer_key)
         if not isinstance(record, dict):
@@ -39008,11 +39053,7 @@ class KaraokeApp(QWidget):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        self._record_singer_history_song_tombstone(singer_key, song_key, song)
-        songs.pop(song_key, None)
-        record["unique_song_count"] = len(songs)
-        record["updated_at"] = int(time.time())
-        self._commit_singer_history_change("history_song_delete")
+        KaraokeApp._history_song_apply_delete(self, singer_key, song_key)
 
     def _delete_selected_singer_history(self):
         if bool(getattr(self, "karaoke_playing", False)):
@@ -50824,11 +50865,17 @@ class KaraokeApp(QWidget):
         track = song_index.find_by_id(song_id)
         if not track:
             return False, "unknown_song"
+        return KaraokeApp._shell_queue_add_track(self, name, track, key, dry_run=dry_run)
+
+    def _shell_queue_add_track(self, name: str, track: dict, key=0, tempo_percent=None, *, on_disk: bool = True, dry_run: bool = False) -> tuple[bool, str]:
+        """The checks and the quiet add behind `queue.add_song` and `history.queue_song`, for a track already found. `on_disk` is off for a KaraFun track."""
         path = str(track.get("path") or "").strip()
-        if not path or not os.path.exists(path):
+        if not path or (on_disk and not os.path.exists(path)):
             return False, "file_missing"
         try:
             song_data = self._waiting_for_add_song_data_from_track({"key": int(key or 0)}, track)
+            if tempo_percent is not None:  # a history song keeps the key and tempo it was last sung at, as the app's Add To Tonight does
+                song_data = (song_data[0], int(key or 0), int(tempo_percent))
         except FileNotFoundError:
             return False, "missing_mp3"
         except ValueError:
@@ -50919,7 +50966,7 @@ class KaraokeApp(QWidget):
             return "nothing_to_undo"
         return "changed" if self.undo_last_action() else "undo_failed"
 
-    _SHELL_QUEUE_ACTIONS = ("queue.noop", "queue.move_singer", "queue.move_song", "queue.remove_song", "queue.remove_singer", "queue.skip_singer", "queue.add_song", "library.search", "bg.next", "bg.previous", "bg.stop", "bg.play_track", "eq.set", "queue.set_song_key", "queue.set_song_tempo", "queue.rename_singer", "queue.set_singer_brand", "queue.message_singer", "queue.replace_song", "queue.skip_song", "queue.mark_top", "queue.set_lock", "queue.clear", "queue.undo", "waitlist.remove", "waitlist.restore", "waitlist.add", "waitlist.edit", "history.edit_song", "history.add_song", "settings.set", "chat.say", "chat.media")
+    _SHELL_QUEUE_ACTIONS = ("queue.noop", "queue.move_singer", "queue.move_song", "queue.remove_song", "queue.remove_singer", "queue.skip_singer", "queue.add_song", "library.search", "bg.next", "bg.previous", "bg.stop", "bg.play_track", "eq.set", "queue.set_song_key", "queue.set_song_tempo", "queue.rename_singer", "queue.set_singer_brand", "queue.message_singer", "queue.replace_song", "queue.skip_song", "queue.mark_top", "queue.set_lock", "queue.clear", "queue.undo", "waitlist.remove", "waitlist.restore", "waitlist.add", "waitlist.edit", "history.edit_song", "history.add_song", "history.delete_song", "history.queue_song", "settings.set", "chat.say", "chat.media")
 
     def _log_shell_commands_ready(self) -> None:
         """One launch line when remote shell commands are switched on, so a report can tell "on but never used" from "off"."""
@@ -51038,9 +51085,10 @@ class KaraokeApp(QWidget):
             except Exception as exc:
                 return remember(False, f"failed: {exc}")
             return remember(ok, code)
-        if action in ("history.edit_song", "history.add_song"):
+        if action in ("history.edit_song", "history.add_song", "history.delete_song", "history.queue_song"):
+            run = self.shell_history_song if action in ("history.edit_song", "history.add_song") else self.shell_history_delete_or_queue
             try:
-                ok, code = self.shell_history_song(action, args, dry_run=(mode == "dry_run"))
+                ok, code = run(action, args, dry_run=(mode == "dry_run"))
             except Exception as exc:
                 return remember(False, f"failed: {exc}")
             return remember(ok, code)

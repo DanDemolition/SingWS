@@ -203,6 +203,7 @@ export component App inherits Window {
     in-out property <bool> h-ed-open; in-out property <string> h-ed-singer; in-out property <string> h-ed-song;
     in-out property <string> h-artist; in-out property <string> h-title; in-out property <string> h-disc; in-out property <string> h-type; in-out property <int> h-key; in-out property <int> h-tempo: 100;
     callback h-edit(string); callback h-save();
+    in-out property <string> h-singer-name; in-out property <bool> h-del-sure; callback h-queue(); callback h-delete();
     in property <string> set-status; in property <[SettingItem]> set-rows;
     callback set-search(string);
     in property <bool> st-all-passed; in property <[DiagItem]> st-diag;
@@ -572,6 +573,15 @@ export component App inherits Window {
                             spacing: 6px; alignment: start;
                             Btn { label: "Save"; tone: Theme.accent; enabled: c-enabled && h-title != ""; clicked => { root.h-save(); } }
                             Btn { label: "Cancel"; clicked => { root.h-ed-open = false; } }
+                        }
+                        if h-ed-song != "" : VerticalLayout {
+                            spacing: 6px;
+                            SearchBox { placeholder: "Singer to add it for"; text: root.h-singer-name; edited(t) => { root.h-singer-name = t; } }
+                            HorizontalLayout {
+                                spacing: 6px; alignment: start;
+                                Btn { label: "Add to tonight"; enabled: c-enabled && h-singer-name != ""; clicked => { root.h-queue(); } }
+                                Btn { label: root.h-del-sure ? "Really delete?" : "Delete"; tone: #5a1f2a; enabled: c-enabled; clicked => { if (root.h-del-sure) { root.h-delete(); } else { root.h-del-sure = true; } } }
+                            }
                         }
                     }
                     SearchBox { placeholder: "Search this singer's songs"; edited(t) => { root.h-song-search(t); } }
