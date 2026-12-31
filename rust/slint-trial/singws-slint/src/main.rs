@@ -29,6 +29,11 @@ fn apply_chat(app: &App, ui: &Ui, c: &control::Control) {
     // test hook (like the Qt shell's --chat-demo): show this summary instead of the app's
     let demo = std::env::var("SLINT_TRIAL_CHAT_DEMO").ok().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
     let d = panels::chat_data(demo.as_ref().unwrap_or(&v.chat), tab, &ui.host_key, panels::local_utc_offset_min(now));
+    // the chat is rebuilt only when something it shows changed (it also keeps the list from jumping back while read)
+    thread_local!(static SHOWN: RefCell<String> = RefCell::new(String::new()));
+    let key = format!("{:?}", (v.chat.to_string(), demo.is_some(), ui.chat_tab, &ui.host_key, &ui.msg_id, ui.chat_sure, v.enabled, &v.singers, &d.status, d.items.iter().map(|i| (&i.header, c.media_uri(&i.media_ref).len())).collect::<Vec<_>>()));
+    if SHOWN.with(|s| *s.borrow() == key) { return; }
+    SHOWN.with(|s| *s.borrow_mut() = key);
     app.set_chat_status(d.status.into());
     app.set_chat_tabs(ModelRc::new(VecModel::from(d.tab_labels.iter().map(|t| SharedString::from(t.as_str())).collect::<Vec<_>>())));
     // pictures: ask the app for up to 6 missing thumbnails (newest first), draw those that arrived
@@ -69,6 +74,7 @@ fn apply_control(app: &App, c: &control::Control) {
     }
 }
 
+static REDRAW_WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static LIB_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Search on a worker thread (a typo falls back to the fuzzy pass, up to 1.5 s: the window must not freeze meanwhile). A newer search makes an older
@@ -195,7 +201,10 @@ fn main() {
     { let (w, c) = (app.as_weak(), ctl.clone());
       app.on_c_connect(move |u, n, pin| {
           let w2 = w.clone();
-          c.borrow_mut().connect(&u, &n, &pin, move || { let w3 = w2.clone(); let _ = slint::invoke_from_event_loop(move || { if let Some(a) = w3.upgrade() { a.invoke_c_changed(); } }); });
+          c.borrow_mut().connect(&u, &n, &pin, move || {
+              // one redraw waiting at a time: messages arrive faster than a redraw, and each redraw reads the latest state anyway
+              if REDRAW_WAITING.swap(true, std::sync::atomic::Ordering::SeqCst) { return; }
+              let w3 = w2.clone(); let _ = slint::invoke_from_event_loop(move || { REDRAW_WAITING.store(false, std::sync::atomic::Ordering::SeqCst); if let Some(a) = w3.upgrade() { a.invoke_c_changed(); } }); });
           if let Some(a) = w.upgrade() { apply_control(&a, &c.borrow()); }
       }); }
     { let (w, c) = (app.as_weak(), ctl.clone()); app.on_c_disconnect(move || { c.borrow_mut().disconnect(); if let Some(a) = w.upgrade() { apply_control(&a, &c.borrow()); } }); }
