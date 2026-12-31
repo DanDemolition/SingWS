@@ -1,9 +1,13 @@
 SingWS Intel test kit
 =====================
 
+FOR TESTING: quit SingWS and run   bash tools/testing_switches.sh on
+  It turns on every Rust switch and also AUTO-PLAY NEXT (the next singer starts by itself when a song ends).
+  Before a show where you do not want that, quit SingWS and run   bash tools/testing_switches.sh off
+
 After installing an update (and after every show), on the Intel Mac:
 
-  1. bash run_intel_checks.sh 1.0.5.9        (use the version you just installed)
+  1. bash run_intel_checks.sh 1.0.6.0        (use the version you just installed)
      It checks the installed app, runs its bundled Rust programs on small known cases
      (it does NOT play anything, sign in to KaraFun or touch your queue), reads the
      saved settings and the newest log, and prints PASS / WARN / FAIL lines and a
@@ -13,7 +17,7 @@ After installing an update (and after every show), on the Intel Mac:
        - First run right after installing, BEFORE opening SingWS, the settings and log
          parts will WARN: that is normal.
 
-  2. Open SingWS, run bash run_intel_checks.sh 1.0.5.9 again. Section 4 and 5 should be green.
+  2. Open SingWS, run bash run_intel_checks.sh 1.0.6.0 again. Section 4 and 5 should be green.
 
   3. During the show, do the hand checks printed at the end of the report (section 6).
 
@@ -70,3 +74,6 @@ New in the 1.0.5.8 kit (2026-12-28, a test build, not published):
 New in the 1.0.5.9 kit (2026-12-29, the published release): the app accepts more queue commands from the new window still being
 built (drag to reorder, top of rotation, skip a song, lock, clear, undo). Your normal window looks and works as before. Just check that
 Clear Queue and undo still behave, then use it at a show as usual.
+
+New in the 1.0.6.0 kit (2026-12-30, the published release): the new window (still being built) can edit singer history and control more of
+playback and background music. Your normal window looks and works as before. New: testing_switches.sh (above).

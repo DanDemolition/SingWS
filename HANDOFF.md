@@ -1,5 +1,7 @@
 # SingWS handoff
 
+**2026-12-30 (1.0.6.0, RELEASED).** New (unshipped) Slint window: seek, key, tempo, singer volume, previous/stop music, singer history add/edit/delete/add to tonight. Intel kit adds testing_switches.sh. Not yet run on the Intel Mac.
+
 **2026-12-29 (1.0.5.9, RELEASED).** Includes 1.0.5.7 and 1.0.5.8. Adds queue commands for the new (unshipped) Slint window: skip song, top of rotation, lock, clear, undo, move to position. Stages: docs/design/rust-window-stages.md. Not yet run on the Intel Mac.
 
 **2026-12-28 (1.0.5.8, built, NOT released).** The Rust library scan is ON (`scan_engine` "rust"; a saved "shadow" moves once; the app's own scan runs if the helper fails). Quick library update no longer walks the whole song list per changed folder (69 s to 4.4 s on a 133k synthetic library, both scans, identical results). Tried on this Mac with 1.0.5.7: auto-play next into a KaraFun song, and a phone request for a missing song through a local stand-in server. Not yet run on the Intel library: watch the song count after the first rescan; the helper peaked around 2.5 GB.
