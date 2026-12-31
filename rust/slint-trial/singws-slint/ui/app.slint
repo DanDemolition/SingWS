@@ -724,7 +724,9 @@ export component App inherits Window {
                     HorizontalLayout {
                         spacing: 8px;
                         Text { text: bg-track != "" ? (bg-playing ? "Playing: " : "Paused: ") + bg-track : "Background music: no playlist"; color: #ffffff; font-size: 14px; font-weight: 600; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                        Btn { label: "Previous"; clicked => { root.c-send("Previous track", "bg.previous"); } }
                         Btn { label: "Next"; clicked => { root.c-send("Next track", "bg.next"); } }
+                        Btn { label: "Stop"; clicked => { root.c-send("Stop music", "bg.stop"); } }
                         Btn { label: bg-playing ? "Pause" : "Play"; tone: Theme.accent; clicked => { root.c-send("Background music", "bg_play_pause"); } }
                     }
                     HorizontalLayout {

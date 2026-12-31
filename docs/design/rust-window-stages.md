@@ -51,6 +51,8 @@ Windows comes after stage 6 and is not sized here.
 
 **Stage 2, playback controls (2026-12-30):** seek bar, key and tempo steps and singer volume on the Controls tab, tried on screen against the local stand-in (which only pretends a song is loaded). No app change needed; also tried against the real app (1.0.5.9), where the window showed changes a few seconds late. Still missing from the show screen: level meter, audio output, add file, library song editing, preferred version and KaraFun results.
 
+**Stage 2, music (2026-12-30):** Previous and Stop on the Music tab. Commands tried against the local stand-in; the buttons have not been pressed on screen. They need app changes, so they work with the real app only after a new SingWS build. Still missing: add and remove tracks, playlists, shuffle.
+
 ## Order
 
 Stage 1 first: no command from the Slint window has ever been sent to the live app, so everything built on it is unproven until then. A small audience-screen trial (transparent ticker over the picture on a TV) should run early, alongside stage 2, because if Slint cannot do it, stage 5 changes.

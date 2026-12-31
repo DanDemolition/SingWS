@@ -108,6 +108,16 @@ class BackgroundMusicCommandTests(unittest.TestCase):
             self.assertEqual(run(h, "bg.play_track", args, f"b{n}"), (False, code), args)
         self.assertEqual(h.app.bg_music.calls, [])
 
+    def test_previous_and_stop_follow_the_same_guard_as_next(self):
+        for action, done in (("bg.previous", "previous"), ("bg.stop", "stopped")):
+            h, called = harness(), []
+            h.app._bg_main_prev = lambda: called.append("bg.previous")
+            h.app._bg_main_stop = lambda: called.append("bg.stop")
+            self.assertEqual(run(h, action, {}, "p1"), (True, done))
+            self.assertEqual(called, [action])
+            self.assertEqual(run(harness(karaoke=True), action, {}, "p2"), (False, "karaoke_playing"))
+            self.assertEqual(run(harness(playlist=()), action, {}, "p3"), (False, "no_playlist"))
+
     def test_the_same_request_id_acts_once(self):
         h = harness()
         self.assertEqual(run(h, "bg.next", {}, "same"), (True, "skipped"))

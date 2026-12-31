@@ -104,6 +104,8 @@ async def main():
     player = types.SimpleNamespace(set_volume=lambda v: bg.update(volume=v), playlist=tracks, current_index=1, is_playing=True)
     player.next_track = lambda: (_bg_select(min(player.current_index + 1, len(tracks) - 1)), setattr(player, "current_index", bg["index"]), played.append("bg_next"))
     player.stop = lambda: played.append("bg_stop")
+    player.previous_track = lambda: (_bg_select(max(player.current_index - 1, 0)), setattr(player, "current_index", bg["index"]), played.append("bg_previous"))
+    player.stop_with_fade = lambda *a: (bg.update(playing=False), played.append("bg_stop_fade"))
     player.play = lambda: (_bg_select(player.current_index), played.append(f"bg_play:{player.current_index}"))
     player._bgm_engine = types.SimpleNamespace(set_eq=lambda eq: played.append("bass_set_eq"))
     app.bg_music = player
@@ -156,7 +158,7 @@ async def main():
     app._publish_host_state_ws = types.MethodType(m.KaraokeApp._publish_host_state_ws, app)
     app._on_host_relay_command = types.MethodType(m.KaraokeApp._on_host_relay_command, app)
     app._execute_host_control_command = types.MethodType(m.KaraokeApp._execute_host_control_command, app)
-    for name in ("_shell_commands_mode", "_queue_signature", "_shell_queue_summary", "_execute_shell_queue_command", "_queue_singer_index_by_id",
+    for name in ("shell_bg_next", "shell_bg_previous_or_stop", "_bg_main_prev", "_bg_main_next", "_bg_main_stop", "_shell_commands_mode", "_queue_signature", "_shell_queue_summary", "_execute_shell_queue_command", "_queue_singer_index_by_id",
                  "_queue_entry_position_by_id", "shell_queue_move_singer", "shell_queue_move_song", "shell_queue_remove_singer", "shell_queue_remove_song",
                  "shell_queue_set_singer_skipped", "_finish_shell_queue_removal", "toggle_singer_skip", "_step_karaoke_key", "_step_karaoke_tempo",
                  "shell_queue_set_song_modifier", "shell_queue_rename_singer", "_queue_song_entry",

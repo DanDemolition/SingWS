@@ -197,7 +197,7 @@ pub fn validate_command(command: &str, args: &Value) -> Result<(), String> {
             need(whole(args, "key", -24, 24), "key must be a whole number from -24 to 24")?;
             need(whole(args, "tempo_percent", 50, 200), "tempo_percent must be a whole number from 50 to 200")
         }
-        "bg.next" => Ok(()),
+        "bg.next" | "bg.previous" | "bg.stop" => Ok(()),
         "bg.play_track" => {
             need(args.get("index").and_then(Value::as_u64).is_some(), "index must be a whole number, 0 or more")?;
             need(text(args, "track").is_some(), "track (the playlist row's file name) is required")
@@ -616,6 +616,8 @@ mod tests {
             ("seek_to", json!({"seconds": 0})),
             ("queue.skip_singer", json!({"singer_id": "a", "skipped": false})),
             ("bg.next", json!({})),
+            ("bg.previous", json!({})),
+            ("bg.stop", json!({})),
             ("waitlist.edit", json!({"request_id": 4, "singer": "Ann", "artist": "", "title": "Wonderwall", "key": -12, "tempo": 30})),
             ("waitlist.edit", json!({"request_id": 4, "singer": "x".repeat(60), "artist": "x".repeat(100), "title": "x".repeat(100), "key": 12, "tempo": -30})),
             ("history.edit_song", json!({"singer_key": "ann", "song_key": "oasis|wonderwall", "artist": "Oasis", "title": "Wonderwall", "disc_id": "SC123", "song_type": "cdg", "key": -24, "tempo_percent": 50})),

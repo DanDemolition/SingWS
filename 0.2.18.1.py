@@ -50714,6 +50714,21 @@ class KaraokeApp(QWidget):
         self._bg_main_next()
         return True, "skipped"
 
+    def shell_bg_previous_or_stop(self, what: str, *, dry_run: bool = False) -> tuple[bool, str]:
+        """The music card's Previous or Stop (`_bg_main_prev` / `_bg_main_stop`), refused like Next: during a karaoke song or with no playlist."""
+        if getattr(self, "karaoke_playing", False):
+            return False, "karaoke_playing"
+        bg = getattr(self, "bg_music", None)
+        if bg is None or not getattr(bg, "playlist", None):
+            return False, "no_playlist"
+        if dry_run:
+            return True, f"dry_run: would {what}"
+        if what == "previous":
+            self._bg_main_prev()
+            return True, "previous"
+        self._bg_main_stop()
+        return True, "stopped"
+
     def shell_bg_play_track(self, index: int, track: str, *, dry_run: bool = False) -> tuple[bool, str]:
         """Play the playlist row `index` now (what a double-click in the playlist does). `track` must be that row's file name, so an out-of-date list cannot start
         the wrong song (`stale_playlist`). Refused while a karaoke song is playing."""
@@ -50904,7 +50919,7 @@ class KaraokeApp(QWidget):
             return "nothing_to_undo"
         return "changed" if self.undo_last_action() else "undo_failed"
 
-    _SHELL_QUEUE_ACTIONS = ("queue.noop", "queue.move_singer", "queue.move_song", "queue.remove_song", "queue.remove_singer", "queue.skip_singer", "queue.add_song", "library.search", "bg.next", "bg.play_track", "eq.set", "queue.set_song_key", "queue.set_song_tempo", "queue.rename_singer", "queue.set_singer_brand", "queue.message_singer", "queue.replace_song", "queue.skip_song", "queue.mark_top", "queue.set_lock", "queue.clear", "queue.undo", "waitlist.remove", "waitlist.restore", "waitlist.add", "waitlist.edit", "history.edit_song", "history.add_song", "settings.set", "chat.say", "chat.media")
+    _SHELL_QUEUE_ACTIONS = ("queue.noop", "queue.move_singer", "queue.move_song", "queue.remove_song", "queue.remove_singer", "queue.skip_singer", "queue.add_song", "library.search", "bg.next", "bg.previous", "bg.stop", "bg.play_track", "eq.set", "queue.set_song_key", "queue.set_song_tempo", "queue.rename_singer", "queue.set_singer_brand", "queue.message_singer", "queue.replace_song", "queue.skip_song", "queue.mark_top", "queue.set_lock", "queue.clear", "queue.undo", "waitlist.remove", "waitlist.restore", "waitlist.add", "waitlist.edit", "history.edit_song", "history.add_song", "settings.set", "chat.say", "chat.media")
 
     def _log_shell_commands_ready(self) -> None:
         """One launch line when remote shell commands are switched on, so a report can tell "on but never used" from "off"."""
@@ -50975,6 +50990,9 @@ class KaraokeApp(QWidget):
             return remember(True, "searching")
         if action == "bg.next":
             ok, code = self.shell_bg_next(dry_run=(mode == "dry_run"))
+            return remember(ok, code)
+        if action in ("bg.previous", "bg.stop"):
+            ok, code = self.shell_bg_previous_or_stop(action[3:], dry_run=(mode == "dry_run"))
             return remember(ok, code)
         if action == "bg.play_track":
             index, track = args.get("index"), args.get("track")
