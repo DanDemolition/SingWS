@@ -86,6 +86,7 @@ component Btn inherits Rectangle {
 // horizontal slider (the std Slider is a different look); `released(value)` fires when the pointer lets go
 component HSlider inherits Rectangle {
     in-out property <float> value: 0;   // 0..1
+    out property <bool> held: ta.pressed;
     callback released(float);
     height: 24px;
     accessible-role: slider; accessible-value: round(value * 100) + "%";
@@ -97,6 +98,13 @@ component HSlider inherits Rectangle {
         pointer-event(e) => { if (e.kind == PointerEventKind.down) { set(); } if (e.kind == PointerEventKind.up) { root.released(root.value); } }
         moved => { if (self.pressed) { set(); } }
     }
+}
+
+// a slider that follows the app, except while a finger is on it
+component LiveSlider inherits HSlider {
+    in property <float> live;
+    changed live => { if (!self.held) { self.value = live; } }
+    init => { self.value = live; }
 }
 
 // one vertical EQ band: -12..+12 dB, centre line = 0; dragging sets the gain, releasing reports it
@@ -214,7 +222,7 @@ export component App inherits Window {
     // controls (live)
     in-out property <string> c-url; in-out property <string> c-user;
     in property <string> c-status; in property <bool> c-enabled; in property <bool> c-logged-in; in property <string> c-login-error;
-    in property <string> c-now; in property <string> c-clock; in property <bool> c-playing; in property <string> c-result; in property <string> c-result-kind;
+    in property <string> c-now; in property <string> c-clock; in property <bool> c-playing; in property <float> c-seek; in property <float> c-duration; in property <float> c-volume; callback c-value(string, string, float); in property <string> c-result; in property <string> c-result-kind;
     callback c-connect(string, string, string); callback c-disconnect(); callback c-send(string, string); callback c-changed();
 
     VerticalLayout {
@@ -602,12 +610,26 @@ export component App inherits Window {
                     padding: 10px; spacing: 6px;
                     Text { text: c-now; color: #ffffff; font-size: 15px; font-weight: 600; overflow: elide; }
                     Text { text: c-clock; color: Theme.text-dim; font-size: 12px; }
+                    LiveSlider { live: root.c-seek; accessible-label: "Song position"; released(v) => { if (c-enabled && c-duration > 0) { root.c-value("Seek", "seek_to", v * c-duration); } } }
                     HorizontalLayout {
                         spacing: 6px; alignment: start;
                         Btn { label: "Restart"; enabled: c-enabled; clicked => { root.c-send("Restart", "restart"); } }
                         Btn { label: c-playing ? "Pause" : "Play"; tone: Theme.accent; enabled: c-enabled; clicked => { root.c-send("Play/pause", "play_pause"); } }
                         Btn { label: "Next"; enabled: c-enabled; clicked => { root.c-send("Next", "skip"); } }
                         Btn { label: "Stop"; tone: #5a1f2a; enabled: c-enabled; clicked => { root.c-send("Stop", "stop"); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px; alignment: start;
+                        Btn { label: "Key −"; enabled: c-enabled; clicked => { root.c-send("Key down", "key_down"); } }
+                        Btn { label: "Key +"; enabled: c-enabled; clicked => { root.c-send("Key up", "key_up"); } }
+                        Btn { label: "Tempo −"; enabled: c-enabled; clicked => { root.c-send("Tempo down", "tempo_down"); } }
+                        Btn { label: "Tempo +"; enabled: c-enabled; clicked => { root.c-send("Tempo up", "tempo_up"); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "Singer volume"; color: Theme.text-dim; font-size: 12px; vertical-alignment: center; }
+                        LiveSlider { live: root.c-volume; horizontal-stretch: 1; accessible-label: "Singer volume"; released(v) => { if (c-enabled) { root.c-value("Singer volume", "set_karaoke_volume", v); } } }
+                        Text { text: round(c-volume * 100) + "%"; color: Theme.text-row; font-size: 12px; width: 44px; horizontal-alignment: right; vertical-alignment: center; }
                     }
                 }
             }

@@ -14,6 +14,8 @@ pub struct Control {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct ControlView {
     pub status: String, pub enabled: bool, pub logged_in: bool, pub login_error: String,
+    /// seek position 0..1, song length in seconds (0 = nothing loaded), singer volume 0..1
+    pub seek: f64, pub duration: f64, pub volume: f64,
     pub now: String, pub clock: String, pub playing: bool, pub result_text: String, pub result_kind: String,
     pub bg_playing: bool, pub bg_volume: f64, pub bg_track: String, pub bg_index: i64,
     pub chat: Value,
@@ -53,6 +55,8 @@ pub fn flatten(v: &Value) -> ControlView {
         now: if singer.is_empty() { "Nobody is singing".into() } else { format!("{singer} — {title}") },
         clock: if dur > 0.0 { format!("{} / {}   Key {:+}   Tempo {}%", clock(pb["position"].as_f64().unwrap_or(0.0)), clock(dur), pb["key"].as_i64().unwrap_or(0), (pb["tempo"].as_f64().unwrap_or(1.0) * 100.0).round() as i64) } else { "No song loaded".into() },
         playing: pb["playing"].as_bool().unwrap_or(false),
+        seek: if dur > 0.0 { (pb["position"].as_f64().unwrap_or(0.0) / dur).clamp(0.0, 1.0) } else { 0.0 }, duration: dur,
+        volume: pb["karaoke_volume"].as_f64().unwrap_or(1.0),
         bg_playing: v["bg"]["playing"].as_bool().unwrap_or(false), bg_volume: v["bg"]["volume"].as_f64().unwrap_or(0.0), bg_track: v["bg"]["track"].as_str().unwrap_or("").into(), bg_index: v["bg"]["index"].as_i64().unwrap_or(-1),
         chat: v.get("chat").cloned().unwrap_or(Value::Null),
         queue: v["singers"].clone(),
@@ -189,6 +193,11 @@ mod tests {
         let v = flatten(&json!({"status":"Connected","enabled":true,"logged_in":true,"playback":{"title":"Radio","playing":true,"position":65.0,"duration":200.0,"key":2,"tempo":1.0},"rotation":{"current":{"singer":"Ann","title":"x"}},"result":{"text":"ok","kind":"ok"}}));
         assert_eq!((v.now.as_str(), v.clock.as_str(), v.playing), ("Ann — Radio", "1:05 / 3:20   Key +2   Tempo 100%", true));
         assert_eq!(flatten(&json!({})).now, "Nobody is singing");
+        assert_eq!((v.seek, v.duration), (0.325, 200.0));
+        assert_eq!((flatten(&json!({})).seek, flatten(&json!({})).volume), (0.0, 1.0));
+        for (cmd, args) in [("seek_to", json!({"seconds": 65.0})), ("set_karaoke_volume", json!({"value": 0.5})), ("key_up", json!({})), ("key_down", json!({})), ("tempo_up", json!({})), ("tempo_down", json!({}))] {
+            singws_control::protocol::validate_command(cmd, &args).unwrap();
+        }
     }
     #[test]
     fn the_rotations_singers_are_listed_with_their_ids_for_messaging() {

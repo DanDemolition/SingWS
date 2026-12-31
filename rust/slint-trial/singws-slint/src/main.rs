@@ -47,7 +47,7 @@ fn apply_control(app: &App, c: &control::Control) {
     let v = c.view();
     app.set_bg_track(v.bg_track.as_str().into()); app.set_bg_playing(v.bg_playing); app.set_bg_volume(v.bg_volume as f32);
     app.set_c_status(v.status.into()); app.set_c_enabled(v.enabled); app.set_c_login_error(v.login_error.into());
-    app.set_c_now(v.now.into()); app.set_c_clock(v.clock.into()); app.set_c_playing(v.playing); app.set_c_result(v.result_text.into()); app.set_c_result_kind(v.result_kind.into());
+    app.set_c_now(v.now.into()); app.set_c_clock(v.clock.into()); app.set_c_playing(v.playing); app.set_c_seek(v.seek as f32); app.set_c_duration(v.duration as f32); app.set_c_volume(v.volume as f32); app.set_c_result(v.result_text.into()); app.set_c_result_kind(v.result_kind.into());
     app.set_c_logged_in(v.logged_in);
     app.set_q_rotation(v.rotation_mode); app.set_q_locked(v.locked); app.set_q_undo(v.undo.as_str().into());
     // rebuilt only when the list itself changes: playback ticks arrive every second
@@ -200,6 +200,7 @@ fn main() {
       }); }
     { let (w, c) = (app.as_weak(), ctl.clone()); app.on_c_disconnect(move || { c.borrow_mut().disconnect(); if let Some(a) = w.upgrade() { apply_control(&a, &c.borrow()); } }); }
     { let (w, c) = (app.as_weak(), ctl.clone()); app.on_c_send(move |label, cmd| { c.borrow().send(&label, &cmd); if let Some(a) = w.upgrade() { apply_control(&a, &c.borrow()); } }); }
+    { let (w, c) = (app.as_weak(), ctl.clone()); app.on_c_value(move |label, cmd, value| { let key = if cmd == "seek_to" { "seconds" } else { "value" }; c.borrow().send_args(&label, &cmd, &serde_json::json!({ key: value as f64 })); if let Some(a) = w.upgrade() { apply_control(&a, &c.borrow()); } }); }
     { let (w, c, u) = (app.as_weak(), ctl.clone(), ui.clone()); app.on_c_changed(move || { if let Some(a) = w.upgrade() { c.borrow().refresh_if_asked(); apply_control(&a, &c.borrow()); apply_chat(&a, &u.borrow(), &c.borrow()); } }); }
     apply_chat(&app, &ui.borrow(), &ctl.borrow());
     hook!(on_mus_search, music_query);

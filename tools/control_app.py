@@ -125,8 +125,13 @@ async def main():
         _save()
     else:
         app.save_settings = lambda: None
-    app._host_control_state = lambda: {"rotation": {"last": {}, "current": {}, "next": {}},
-                                       "playback": {"is_playing": False, "position_seconds": 0.0, "duration_seconds": 0.0, "remaining_seconds": 0.0},
+    # a pretend loaded song, so seek, singer volume, key and tempo have something to act on (no audio)
+    song = {"position": 30.0, "key": 0, "tempo": 1.0, "volume": 1.0}
+    app._karaoke_seek_seconds = lambda t: (song.update(position=float(t)), played.append(f"seek:{t:.0f}"))[0] is None
+    app._host_set_karaoke_volume = lambda v: (song.update(volume=v), (True, f"karaoke volume {v:.2f}"))[1]
+    app._host_control_state = lambda: {"rotation": {"last": {}, "current": {"singer": "Dana", "title": "Title1"}, "next": {}},
+                                       "playback": {"is_playing": False, "title": "Title1", "position_seconds": song["position"], "duration_seconds": 200.0, "remaining_seconds": 200.0 - song["position"],
+                                                    "key": song["key"], "tempo": song["tempo"], "karaoke_volume": song["volume"]},
                                        "bg_playing": bg["playing"], "bg_volume": bg["volume"], "bg_index": bg["index"], "bg_track": bg["track"]}
     app._queue_entry_artist_title = lambda e: (e.get("artist", ""), e.get("title", ""))
     app._update_undo_action = lambda: None
@@ -163,6 +168,8 @@ async def main():
                  "_waiting_for_add_clearable_requests", "_waiting_for_add_request_id", "_waiting_for_add_order_key"):
         if hasattr(m.KaraokeApp, name):
             setattr(app, name, types.MethodType(getattr(m.KaraokeApp, name), app))
+    app._step_karaoke_key = lambda d: song.update(key=song["key"] + d)
+    app._step_karaoke_tempo = lambda d: song.update(tempo=round(song["tempo"] + d / 100.0, 2))
     # the waitlist summary the phone page shows: the app's real row builder and sections over the stand-in's state
     for name in dir(m.KaraokeApp):
         if name.startswith(("_waiting_for_add_", "_pending_acceptance", "_format_waiting", "_is_waiting_for_add", "_remote_request_is_non_actionable")) and not hasattr(app, name):
